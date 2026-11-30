@@ -298,3 +298,11 @@ details.room > .cases { padding: 0 10px 10px; }
 .sx.todo, .sx.note { border-bottom: 1px solid var(--line); }
 .sx.loose ul { margin: 0; padding-left: 16px; font-size: 14px; line-height: 1.5; }
 .sheet-act { margin-top: -4px; }
+
+/* long-press quick edit */
+.bed { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.qe { position: fixed; inset: 0; z-index: 70; background: #2a201633; display: grid; align-items: end; justify-items: center; padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px)); }
+.qe-in { width: min(480px, 100%); display: grid; gap: 10px; padding: 14px; box-shadow: 0 8px 30px #0003; }
+.qe-in > b { font: 600 17px var(--serif, serif); }
+.qe-in input, .qe-in select { width: 100%; }
+@media (min-width: 680px) { .qe { align-items: center; } }

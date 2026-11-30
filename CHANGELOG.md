@@ -2,6 +2,21 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.9.0 – 30/11/2026
+
+- **Nhận dạng giọng nói bằng Groq Whisper** (mặc định khi đã có khóa Groq; đổi được ở Settings › Speech recognition):
+  - ghi âm, bấm Stop thì gửi cho model `whisper-large-v3` (tiếng Việt) và nhận chữ sau khoảng 1–3 giây;
+  - danh sách thuật ngữ mạch máu và **từ điển cá nhân** được dùng để Whisper viết đúng thuật ngữ ngay từ đầu;
+  - âm thanh được gửi tới Groq nên **không đọc họ tên bệnh nhân**;
+  - vẫn chọn được nhận dạng của iPhone (hiện chữ ngay khi nói).
+- **Sửa lỗi:** chữ đọc bằng nút 🎤 ở ô lệnh, ô sơ đồ phòng và từng mục bệnh án bị chèn **hai lần** khi bấm dừng.
+- Màn hình không còn bị treo ở bước giữ sáng màn hình khi bắt đầu ghi âm.
+- **Chạm giữ một bệnh nhân** trên màn Ward (máy tính: chuột phải) để sửa nhanh họ tên, tuổi, giới — tên được gõ ở đây chứ không đọc.
+- **Thẻ bệnh nền bằng tiếng Anh chuyên ngành**, ví dụ "Tăng huyết áp" → "Hypertension", "Rung nhĩ" → "Atrial fibrillation", "Rối loạn lipid máu" → "Dyslipidemia":
+  - dữ liệu cũ được đổi tự động bằng từ điển khoảng 35 bệnh nền thường gặp;
+  - từ lạ do AI dịch một lần rồi nhớ trên máy;
+  - lệnh giọng nói giờ trả bệnh nền bằng tiếng Anh.
+
 ## 3.8.0 – 30/11/2026
 
 - **Màn Ward gọn lại:**

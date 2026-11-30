@@ -75,7 +75,7 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Could not save: browser storage is full or blocked'); } Sync.soon(); };
 const saveCfg = () => { try { localStorage.setItem(CFG, JSON.stringify(C)); } catch {} };
 const S = load(KEY, { cases: [] });
-const C = Object.assign({ groqKey: '', model: MODELS[0][0], glossary: DEFAULT_GLOSSARY, keepDays: 30, gClientId: '', gCalendarId: 'primary', orDays: 2 }, load(CFG, {}));
+const C = Object.assign({ stt: 'whisper', groqKey: '', model: MODELS[0][0], glossary: DEFAULT_GLOSSARY, keepDays: 30, gClientId: '', gCalendarId: 'primary', orDays: 2 }, load(CFG, {}));
 // OAuth Client ID (Web application, origin https://theodore-ng.github.io) — not a secret; used when a device has none set
 // 3.6.0: Claude was replaced by Groq — forget the old Claude key and model on this device
 if ('key' in C || !MODELS.some(m => m[0] === C.model)) { delete C.key; C.model = MODELS[0][0]; saveCfg(); }
@@ -194,15 +194,45 @@ const touch = c => { c.updated = Date.now(); save(); };
 const STATUS = { draft: 'Recording', review: 'To review', done: 'Exported' };
 function autosize(t) { t.style.height = 'auto'; t.style.height = Math.max(t.scrollHeight + 2, 48) + 'px'; }
 
-// ---------- dictation (Web Speech API, vi-VN) ----------
+// ---------- dictation: iPhone speech recognition (Web Speech API, live) or Groq Whisper (record → transcribe) ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const useWhisper = () => C.stt === 'whisper' && !!C.groqKey && !!window.MediaRecorder && !!navigator.mediaDevices?.getUserMedia;
+const canDictate = () => useWhisper() || !!SR;
+// Whisper is steered by a "previous text" prompt: medical vocabulary + the right-hand side of the personal glossary
+const WHISPER_PROMPT = 'Bệnh nhân nam 68 tuổi, đau cách hồi chân phải, ABI 0,6, TBI, siêu âm Doppler, CTA, Rutherford, Fontaine, WIfI, CEAP, đái tháo đường, tăng huyết áp, creatinin, eGFR, heparin, aPTT, stent, PCI, CABG, động mạch đùi nông, động mạch khoeo, bắc cầu, bóc nội mạc, phình động mạch chủ bụng, suy tĩnh mạch, FAV.';
+const whisperPrompt = () => (WHISPER_PROMPT + ' ' + glossaryText().split('\n').map(l => l.split('=').slice(1).join('=').trim()).filter(Boolean).join(', ')).slice(0, 900);
+async function transcribe(blob) {
+  if (window.__TTBA_STT_MOCK__) return window.__TTBA_STT_MOCK__(blob); // tests only
+  const ext = /mp4|m4a|aac/.test(blob.type) ? 'm4a' : /ogg/.test(blob.type) ? 'ogg' : 'webm';
+  const fd = new FormData();
+  fd.append('file', blob, 'speech.' + ext); fd.append('model', 'whisper-large-v3'); fd.append('language', 'vi');
+  fd.append('temperature', '0'); fd.append('response_format', 'json'); fd.append('prompt', whisperPrompt());
+  const r = await fetch(GROQ_URL + '/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + C.groqKey }, body: fd });
+  if (!r.ok) { let m = ''; try { m = (await r.json()).error?.message || ''; } catch {} throw Object.assign(new Error(m || 'HTTP ' + r.status), { status: r.status }); }
+  return ((await r.json()).text || '').trim();
+}
+/* Dict.start(onUpdate) → true if recording started; onUpdate(final, interim, failed).
+   Dict.stop() → Promise of the final text (Whisper: after transcription); Dict.stop(true) cancels silently.
+   Callers set field = base + final (the text is never appended twice). */
 const Dict = {
-  rec: null, active: false, finalText: '', onUpdate: null, lock: null, started: 0,
+  rec: null, active: false, pending: false, finalText: '', onUpdate: null, lock: null, started: 0, mr: null, chunks: [], stream: null,
   async start(onUpdate) {
-    if (!SR) return false;
-    this.stop(true);
+    if (!canDictate()) return false;
+    await this.stop(true);
     this.active = true; this.finalText = ''; this.onUpdate = onUpdate; this.started = Date.now();
-    try { this.lock = await navigator.wakeLock?.request('screen'); } catch { this.lock = null; }
+    // keep the screen on, without waiting: awaiting here can stall and lose the tap needed for the microphone
+    try { navigator.wakeLock?.request('screen').then(l => { if (this.active) this.lock = l; else l.release(); }).catch(() => {}); } catch {}
+    if (useWhisper()) {
+      try {
+        this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported?.(t));
+        this.mr = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined); this.chunks = [];
+        this.mr.ondataavailable = e => e.data.size && this.chunks.push(e.data);
+        this.mr.start(1000);
+        onUpdate?.('', '● recording — tap Stop to transcribe');
+      } catch (err) { this.active = false; this._release(); toast('Could not start the microphone: ' + (err.name === 'NotAllowedError' ? 'access not allowed (Settings › Safari › Microphone)' : err.message)); return false; }
+      return true;
+    }
     this._run();
     return true;
   },
@@ -229,17 +259,32 @@ const Dict = {
     this.rec = r;
     try { r.start(); } catch (err) { this.active = false; toast('Could not start the microphone: ' + err.message); }
   },
-  stop(silent) {
-    this.active = false;
-    try { this.rec?.stop(); } catch {}
-    this.rec = null;
+  _release() {
+    try { this.stream?.getTracks().forEach(t => t.stop()); } catch {}
+    this.stream = null;
     try { this.lock?.release(); } catch {}
     this.lock = null;
+  },
+  async stop(silent) {
+    const wasActive = this.active; this.active = false;
+    if (this.mr) {
+      const mr = this.mr; this.mr = null;
+      if (mr.state !== 'inactive') await new Promise(res => { mr.onstop = res; try { mr.stop(); } catch { res(); } });
+      this._release();
+      if (silent || !wasActive || !this.chunks.length) { this.chunks = []; return ''; }
+      const blob = new Blob(this.chunks, { type: mr.mimeType || 'audio/mp4' }); this.chunks = [];
+      this.pending = true; this.onUpdate?.('', '… transcribing');
+      try { return await transcribe(blob); }
+      catch (e) { toast('Transcription failed: ' + apiError(e)); return ''; }
+      finally { this.pending = false; }
+    }
+    try { this.rec?.stop(); } catch {}
+    this.rec = null; this._release();
     const t = this.finalText.trim(); this.finalText = '';
-    if (!silent) return t;
-    return '';
+    return silent ? '' : t;
   },
 };
+const joinText = (base, add, sep = ' ') => [String(base || '').trim(), String(add || '').trim()].filter(Boolean).join(sep);
 
 // ---------- AI (Groq) ----------
 // Patient names never leave the device: known names and name-like phrases are replaced by placeholders before sending.
@@ -331,7 +376,7 @@ function idRisks(c) {
 
 // ---------- routing ----------
 // re-render after a sync, unless recording or typing
-function quietRoute() { if (!Dict.active && !document.querySelector('#cmdprev .cmdprev') && !document.activeElement?.matches('textarea, input, select') && !document.querySelector('.busy')) route(); }
+function quietRoute() { if (!Dict.active && !Dict.pending && !document.querySelector('#cmdprev .cmdprev') && !document.activeElement?.matches('textarea, input, select') && !document.querySelector('.busy')) route(); }
 function route() {
   if (Dict.active) Dict.stop(true);
   document.querySelector('.dock')?.remove();
@@ -356,13 +401,21 @@ const wireTabs = () => $app.querySelectorAll('.apptabs [data-h]').forEach(b => (
 function wireMic($mic, $t) {
   if (!$mic) return;
   $mic.onclick = async () => {
-    if (Dict.active) { const add = Dict.stop(); $mic.classList.remove('on'); $mic.textContent = '🎤 Speak'; if (add) $t.value = ($t.value.trim() ? $t.value.trim() + ' ' : '') + add; return; }
-    const base = $t.value.trim();
-    const ok = await Dict.start((fin, interim, failed) => { $t.value = (base ? base + ' ' : '') + fin + (interim ? ' ' + interim : ''); if (failed) { $mic.classList.remove('on'); $mic.textContent = '🎤 Speak'; } });
+    if (Dict.pending) return;
+    if (Dict.active) { $mic.classList.remove('on'); $mic.textContent = '🎤 Speak'; await micText($t); return; }
+    const base = $t.dataset.base = $t.value.trim();
+    const ok = await Dict.start((fin, interim, failed) => { $t.value = joinText(base, joinText(fin, interim)); if (failed) { $mic.classList.remove('on'); $mic.textContent = '🎤 Speak'; } });
     if (ok) { $mic.classList.add('on'); $mic.textContent = '■ Stop'; }
   };
 }
-const micText = $t => { if (Dict.active) { const add = Dict.stop(); document.querySelectorAll('.on').forEach(x => { x.classList.remove('on'); x.textContent = '🎤 Speak'; }); if (add) $t.value = ($t.value.trim() ? $t.value.trim() + ' ' : '') + add; } return $t.value.trim(); };
+// stop dictation (if running) and return the field's text; the field becomes base + final transcript
+const micText = async $t => {
+  if (Dict.active) {
+    document.querySelectorAll('.on').forEach(x => { x.classList.remove('on'); if (/Stop/.test(x.textContent)) x.textContent = '🎤 Speak'; });
+    const add = await Dict.stop(); $t.value = joinText($t.dataset.base ?? '', add);
+  }
+  return $t.value.trim();
+};
 function busyBox(msg) { const b = document.createElement('div'); b.className = 'busy'; b.innerHTML = `<div><div class="spin"></div><p>${msg}</p></div>`; document.body.append(b); return b; }
 
 // Sample case (fake patient, already organised) to preview the UI — no API call
@@ -410,6 +463,50 @@ function demoCase() {
       usage: { in: 3120, out: 1450, usd: 0.0415, model: 'sample case (no API call)' }, at: t, segCount: 7,
     },
   };
+}
+
+// ---------- comorbidities in English (tags are English; old Vietnamese values are converted) ----------
+const TERMS_EN = [
+  [/tăng huyết áp|cao huyết áp|\btha\b/, 'Hypertension'], [/suy tim/, 'Heart failure'], [/rung nhĩ/, 'Atrial fibrillation'],
+  [/rối loạn (lipid|mỡ) máu|mỡ máu cao|tăng (cholesterol|lipid)/, 'Dyslipidemia'], [/nhồi máu cơ tim/, 'Prior myocardial infarction'],
+  [/bệnh mạch vành|thiếu máu cơ tim|động mạch vành/, 'Coronary artery disease'], [/nhồi máu não|tai biến|đột quỵ/, 'Prior stroke'],
+  [/bệnh phổi tắc nghẽn|copd/, 'COPD'], [/(^|\s)hen(\s|$)/, 'Asthma'], [/chạy thận|lọc máu|thận nhân tạo/, 'On hemodialysis'],
+  [/suy thận|bệnh thận mạn/, 'Chronic kidney disease'], [/xơ gan/, 'Liver cirrhosis'], [/viêm gan b/, 'Chronic hepatitis B'], [/viêm gan c/, 'Chronic hepatitis C'],
+  [/gút|gout/, 'Gout'], [/hút thuốc|thuốc lá/, 'Smoker'], [/béo phì/, 'Obesity'], [/^thiếu máu$|thiếu máu (mạn|thiếu sắt|nhẹ|nặng)/, 'Anemia'],
+  [/ung thư|ác tính/, 'Malignancy'], [/suy giáp/, 'Hypothyroidism'], [/cường giáp|basedow/, 'Hyperthyroidism'],
+  [/huyết khối tĩnh mạch sâu|\bdvt\b/, 'Deep vein thrombosis'], [/thuyên tắc phổi/, 'Pulmonary embolism'], [/loét dạ dày|loét tá tràng/, 'Peptic ulcer disease'],
+  [/parkinson/, "Parkinson's disease"], [/sa sút trí tuệ|alzheimer/, 'Dementia'], [/động kinh/, 'Epilepsy'], [/lao phổi|\blao\b/, 'Tuberculosis'],
+  [/bệnh van tim|hở van|hẹp van/, 'Valvular heart disease'], [/phình động mạch chủ/, 'Aortic aneurysm'], [/tiền đái tháo đường/, 'Prediabetes'],
+];
+const VI_CHARS = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
+const TERMS_KEY = 'trieusnote_ttba_terms';
+let termCache = {}; try { termCache = JSON.parse(localStorage.getItem(TERMS_KEY)) || {}; } catch {}
+/** One comorbidity → English: dictionary first, then terms the AI translated earlier; unknown text is returned as is. */
+function enTerm(x) {
+  const t = String(x || '').trim(), l = t.normalize('NFC').toLowerCase();
+  if (!t) return t;
+  for (const [re, en] of TERMS_EN) if (re.test(l)) return en;
+  return termCache[l] || t;
+}
+const enTerms = list => [...new Set((list || []).map(enTerm).filter(Boolean))];
+/** Convert stored comorbidities to English; ask the AI once for terms the dictionary does not know. */
+async function englishTags() {
+  let changed = false;
+  for (const c of S.cases) { const k = c.bn?.khac; if (k?.length) { const e = enTerms(k); if (e.join('|') !== k.join('|')) { c.bn.khac = e; changed = true; } } }
+  if (changed) save();
+  const todo = [...new Set(S.cases.flatMap(c => c.bn?.khac || []).filter(x => VI_CHARS.test(x)))];
+  if (!todo.length || !C.groqKey) return changed;
+  try {
+    const { out } = await llmJSON({ name: 'terms', effort: 'low', max_tokens: 1500,
+      system: 'Translate each Vietnamese comorbidity / medical history term into the standard concise English medical term used in a clinical problem list (e.g. "tăng huyết áp" → "Hypertension", "rối loạn lipid máu" → "Dyslipidemia"). Keep abbreviations that are standard in English. Return one item per input, same order.',
+      content: JSON.stringify(todo),
+      schema: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { vi: { type: 'string' }, en: { type: 'string' } }, required: ['vi', 'en'], additionalProperties: false } } }, required: ['items'], additionalProperties: false } });
+    out.items.forEach((x, i) => { const vi = todo[i]; if (vi && x.en?.trim()) termCache[vi.normalize('NFC').toLowerCase()] = x.en.trim(); });
+    try { localStorage.setItem(TERMS_KEY, JSON.stringify(termCache)); } catch {}
+    for (const c of S.cases) { const k = c.bn?.khac; if (k?.length) { const e = enTerms(k); if (e.join('|') !== k.join('|')) { c.bn.khac = e; changed = true; } } }
+    if (changed) { save(); quietRoute(); }
+  } catch {}
+  return changed;
 }
 
 // ---------- patient details (c.bn) — the name stays on the device / Supabase and is never sent to the AI ----------
@@ -464,7 +561,7 @@ function wirePatientForm(c, root) {
     const fd = new FormData(fm), b = patientOf(c);
     for (const k of ['ten', 'tuoi', 'gioi', 'phong', 'can_nang', 'creat']) b[k] = String(fd.get(k) ?? '').trim();
     b.dtd = fd.has('dtd'); b.bmv = fd.has('bmv');
-    b.khac = String(fd.get('khac') || '').split(/[,;]/).map(x => x.trim()).filter(Boolean);
+    b.khac = enTerms(String(fd.get('khac') || '').split(/[,;]/).map(x => x.trim()).filter(Boolean));
     c.bn = b;
     const e = egfr(b);
     root.querySelector('.pt-egfr').innerHTML = e != null ? `eGFR <b>${Math.round(e)}</b> mL/min/1.73 m² · <b>${ckdG(e)}</b>` : 'eGFR: enter creatinine, age, sex';
@@ -823,11 +920,46 @@ function renderWard() {
         <div class="rrows${rs.length > 1 ? ' two' : ''}">${rs.map((x, i) => `<div class="brow">${rs.length > 1 ? `<span class="rlab">Row ${i + 1}</span>` : ''}<div class="beds">${row(x)}</div></div>`).join('')}</div></details>`;
     }).join('') : '<div class="notice"><b>Set up your ward:</b> tap <b>+ Set up rooms</b> and say or type the layout, e.g. “Phòng 201 đến 205, mỗi phòng 6 giường chia 2 dãy”. Then tap a bed and speak, e.g. “Giường này có bệnh nhân mới, tên …, 68 tuổi”.</div>'}
     <button class="ghost" type="button" id="editrooms">${rooms.length ? 'Edit ward layout' : '+ Set up rooms'}</button>
+    ${S.ward.rooms.length ? '<p class="small muted" style="margin:0">Tip: touch and hold a patient to edit the name, age and sex.</p>' : ''}
     ${loose.length ? `<p class="small muted" style="margin:0">${loose.length} active case${loose.length > 1 ? 's' : ''} without a bed — see <a href="#records">Records</a>.</p>` : ''}`;
   $app.querySelectorAll('details.room[data-r]').forEach(d => d.addEventListener('toggle', () => { openRooms[d.dataset.r] = d.open; try { localStorage.setItem(OPEN_KEY, JSON.stringify(openRooms)); } catch {} }));
   wireTabs();
-  $app.querySelectorAll('.bed').forEach(b => (b.onclick = () => go(`bed/${b.dataset.r}/${b.dataset.b}`)));
+  $app.querySelectorAll('.bed').forEach(b => {
+    b.onclick = () => { if (b.dataset.held) { delete b.dataset.held; return; } go(`bed/${b.dataset.r}/${b.dataset.b}`); };
+    const c = bedCase(b.dataset.r, +b.dataset.b); if (!c) return;
+    let t = null, x0 = 0, y0 = 0;
+    const cancel = () => { clearTimeout(t); t = null; };
+    b.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; cancel(); t = setTimeout(() => { t = null; b.dataset.held = 1; navigator.vibrate?.(15); quickEdit(c); }, 550); });
+    b.addEventListener('pointermove', e => { if (t && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) cancel(); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, cancel));
+    b.addEventListener('contextmenu', e => { e.preventDefault(); cancel(); b.dataset.held = 1; quickEdit(c); });
+  });
   document.getElementById('editrooms').onclick = () => go('layout');
+}
+/** Touch-and-hold a patient line on the Ward: edit name, age and sex in place (names are typed here, never dictated). */
+function quickEdit(c) {
+  document.querySelector('.qe')?.remove();
+  const pt = patientOf(c), box = document.createElement('div');
+  box.className = 'qe'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Edit patient');
+  box.innerHTML = `<form class="card qe-in" autocomplete="off">
+    <b>Edit patient</b>
+    <label class="lbl">Full name<input name="ten" value="${esc(pt.ten)}" autocapitalize="words"></label>
+    <div class="frow"><label class="lbl">Age<input name="tuoi" type="number" inputmode="numeric" min="0" max="120" value="${esc(pt.tuoi)}"></label>
+      <label class="lbl">Sex<select name="gioi">${[['', '—'], ['nam', 'Male'], ['nu', 'Female']].map(([v, l]) => `<option value="${v}"${pt.gioi === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    <div class="row"><button type="submit" class="grow">Save</button><button type="button" class="ghost" id="qeopen">Open bed</button><button type="button" class="ghost" id="qex">Cancel</button></div>
+  </form>`;
+  document.body.append(box);
+  const f = box.querySelector('form'), close = () => box.remove();
+  box.onclick = e => { if (e.target === box) close(); };
+  box.querySelector('#qex').onclick = close;
+  box.querySelector('#qeopen').onclick = () => { close(); if (c.loc) go(`bed/${c.loc.room}/${c.loc.bed}`); };
+  f.onsubmit = e => {
+    e.preventDefault();
+    const fd = new FormData(f);
+    c.bn = { ...patientOf(c), ten: String(fd.get('ten') || '').trim(), tuoi: String(fd.get('tuoi') || '').trim(), gioi: String(fd.get('gioi') || '') };
+    touch(c); close(); toast('Saved'); route();
+  };
+  setTimeout(() => f.ten.focus(), 50);
 }
 // Records tab: cases without a bed, archive, sample case
 function renderRecords() {
@@ -868,7 +1000,7 @@ function renderLayout() {
       <div class="card cmd">
         <b>Say or type the layout</b>
         <textarea id="laytxt" rows="3" placeholder="“Phòng 201 đến 205, mỗi phòng 6 giường chia 2 dãy” · “Phòng 203 chỉ có 4 giường một dãy” · “Bỏ phòng 204, đưa phòng 205 lên đầu”"></textarea>
-        <div class="row">${SR ? '<button type="button" class="ghost" id="laymic">🎤 Speak</button>' : ''}<button type="button" class="grow" id="laygo">Understand →</button></div>
+        <div class="row">${canDictate() ? '<button type="button" class="ghost" id="laymic">🎤 Speak</button>' : ''}<button type="button" class="grow" id="laygo">Understand →</button></div>
         <p class="small muted" style="margin:0">The AI fills in the table below; check it, then tap Save. Rooms have a number only; each room has 1 or 2 rows of beds, numbered on from row 1.</p>
       </div>
       ${hieu ? `<div class="notice small"><b>Understood:</b> <span lang="vi">${esc(hieu)}</span></div>` : ''}
@@ -892,7 +1024,7 @@ function renderLayout() {
     const $t = document.getElementById('laytxt');
     wireMic(document.getElementById('laymic'), $t);
     document.getElementById('laygo').onclick = async () => {
-      const text = micText($t); if (!text) return toast('Say or type the layout first');
+      const text = await micText($t); if (!text) return toast('Say or type the layout first');
       read(); const busy = busyBox('The AI is reading the layout…');
       try {
         const out = await interpretLayout(rows, text), used = new Set();
@@ -955,7 +1087,7 @@ Hãy tách câu lệnh thành các hành động (mảng "actions", đúng thứ
 - "clinical": thông tin chuyên môn đưa vào bệnh án (triệu chứng, vết loét ở vị trí…, nhiễm trùng…, kết quả cận lâm sàng, diễn biến, thủ thuật đã làm). text = câu bệnh án ngắn gọn, chuẩn thuật ngữ y khoa tiếng Việt; topic = chủ đề phù hợp nhất (benh_su, tien_su, kham, mach_mau, cls, cd, dieu_tri, ra_vien hoặc "").
 - "todo": việc cần làm (xét nghiệm, chụp, hội chẩn, thay băng, gọi người nhà…). Mỗi việc một action, text ngắn gọn bắt đầu bằng động từ.
 - "note": lưu ý cần nhớ nhưng không phải việc cần làm (dị ứng, nguy cơ té ngã, nhịn ăn, người nhà…).
-Quy tắc: dtd/bmv = "co" hoặc "khong" chỉ khi được nói tới, còn lại "". creatinin đổi ra µmol/L, chỉ ghi số. benh_nen_khac = các bệnh nền khác (ngoài đái tháo đường, bệnh mạch vành) cách nhau bằng dấu phẩy, vd "Tăng huyết áp, Suy tim". Một bệnh nền mới vừa là "update" (để gắn thẻ) — không cần thêm "clinical" trừ khi có chi tiết chuyên môn. Không bịa thông tin. Trường không dùng để "". Họ tên đã được app thay bằng [TÊN] (bệnh nhân đang nằm giường) và [TÊN MỚI] (bệnh nhân được nói tên trong câu lệnh; người khác là [TÊN 2], [TÊN 3]…): khi admit/replace mà câu lệnh có [TÊN MỚI] thì ten = "[TÊN MỚI]"; giữ nguyên các chỗ này, không đoán tên thật. "hieu" = một câu tiếng Việt tóm tắt bạn đã hiểu gì; nếu có phần không rõ thì nói ở đó.`;
+Quy tắc: dtd/bmv = "co" hoặc "khong" chỉ khi được nói tới, còn lại "". creatinin đổi ra µmol/L, chỉ ghi số. benh_nen_khac = các bệnh nền khác (ngoài đái tháo đường, bệnh mạch vành) bằng thuật ngữ y khoa TIẾNG ANH chuẩn (như trong problem list), cách nhau bằng dấu phẩy, vd "Hypertension, Heart failure, Atrial fibrillation". Một bệnh nền mới vừa là "update" (để gắn thẻ) — không cần thêm "clinical" trừ khi có chi tiết chuyên môn. Không bịa thông tin. Trường không dùng để "". Họ tên đã được app thay bằng [TÊN] (bệnh nhân đang nằm giường) và [TÊN MỚI] (bệnh nhân được nói tên trong câu lệnh; người khác là [TÊN 2], [TÊN 3]…): khi admit/replace mà câu lệnh có [TÊN MỚI] thì ten = "[TÊN MỚI]"; giữ nguyên các chỗ này, không đoán tên thật. "hieu" = một câu tiếng Việt tóm tắt bạn đã hiểu gì; nếu có phần không rõ thì nói ở đó.`;
 async function interpret(rid, b, text) {
   const r = roomById(rid), c = bedCase(rid, b), pt = c && patientOf(c);
   const st = c ? `đang có bệnh nhân: ${pt.ten ? NAME_NOW : '(chưa có tên)'}${pt.tuoi ? ', ' + pt.tuoi + ' tuổi' : ''}${pt.gioi ? ', ' + (pt.gioi === 'nu' ? 'nữ' : 'nam') : ''}${c.discharge ? ', đã ghi xuất viện' : ''}` : 'trống';
@@ -973,7 +1105,7 @@ function applyPatientFields(c, a, rid) {
   for (const [k, f] of [['ten', 'ten'], ['tuoi', 'tuoi'], ['gioi', 'gioi'], ['can_nang', 'can_nang'], ['creatinin', 'creat']]) if ((a[k] || '').trim()) b[f] = a[k].trim();
   if (yn(a.dtd) !== undefined) b.dtd = yn(a.dtd);
   if (yn(a.bmv) !== undefined) b.bmv = yn(a.bmv);
-  const more = (a.benh_nen_khac || '').split(/[,;]/).map(s => s.trim()).filter(Boolean);
+  const more = enTerms((a.benh_nen_khac || '').split(/[,;]/).map(s => s.trim()).filter(Boolean));
   if (more.length) b.khac = [...new Set([...(b.khac || []), ...more])];
   if (rid) b.phong = roomById(rid)?.no || b.phong;
   c.bn = b;
@@ -1020,7 +1152,7 @@ function renderBed(rid, b) {
       <div class="card cmd">
         <b>Speak or type a command</b>
         <textarea id="cmdtxt" rows="3" placeholder="“Giường này có bệnh nhân mới, tên Nguyễn Văn A, 68 tuổi, đái tháo đường” · “Bệnh nhân xuất viện hôm nay” · “Loét gót chân phải 2 cm, nhiễm trùng” · “Hôm nay cần làm siêu âm Doppler”"></textarea>
-        <div class="row">${SR ? '<button type="button" class="ghost" id="cmdmic">🎤 Speak</button>' : ''}<button type="button" class="grow" id="cmdgo">Understand →</button></div>
+        <div class="row">${canDictate() ? '<button type="button" class="ghost" id="cmdmic">🎤 Speak</button>' : ''}<button type="button" class="grow" id="cmdgo">Understand →</button></div>
         <p class="small muted" style="margin:0">The AI reads the command and shows the changes for you to check before anything is saved. Names are replaced by [TÊN] before sending and put back on this device.</p>
       </div>
       <div id="cmdprev"></div>`;
@@ -1039,7 +1171,7 @@ function renderBed(rid, b) {
     const $t = document.getElementById('cmdtxt');
     wireMic(document.getElementById('cmdmic'), $t);
     document.getElementById('cmdgo').onclick = async () => {
-      const text = micText($t); if (!text) return toast('Say or type a command first');
+      const text = await micText($t); if (!text) return toast('Say or type a command first');
       const busy = busyBox('The AI is reading the command…');
       try { pending = await interpret(rid, b, text); pending.text = text; drawPreview(); }
       catch (e) { toast(apiError(e)); } finally { busy.remove(); }
@@ -1092,7 +1224,7 @@ function paneRecord(c, $p) {
   let topic = '';
   $p.innerHTML = `
     <div class="topics" role="group" aria-label="Topic of the next segment">${TOPICS.map(([k, , l]) => `<button type="button" data-k="${k}" aria-pressed="${k === topic}">${l}</button>`).join('')}</div>
-    ${SR ? '' : `<div class="notice">This browser has no speech recognition. Tap <b>Type</b>, then use the <b>microphone on the iPhone keyboard</b> to dictate.</div>`}
+    ${canDictate() ? '' : `<div class="notice">This browser has no speech recognition. Tap <b>Type</b>, then use the <b>microphone on the iPhone keyboard</b> to dictate.</div>`}
     <div class="segs" id="segs"></div>`;
   const $segs = $p.querySelector('#segs');
   const syncOrg = () => { const b = document.getElementById('org'); if (b) b.disabled = !c.segs.some(s => s.text.trim()); };
@@ -1111,14 +1243,16 @@ function paneRecord(c, $p) {
   document.body.append(dock);
   const $rec = dock.querySelector('#rec'), $timer = dock.querySelector('#timer'), $org = dock.querySelector('#org');
   let live = null, tick = null;
-  const finish = () => {
-    const t = Dict.stop();
+  const finish = async () => {
+    const dur = Math.round((Date.now() - Dict.started) / 1000);
     clearInterval(tick); $rec.classList.remove('on'); $rec.setAttribute('aria-label', 'Start recording'); $timer.textContent = '';
+    const t = await Dict.stop();
     live?.remove(); live = null;
-    if (t) { c.segs.push({ id: uid(), at: Date.now(), topic, text: t, dur: Math.round((Date.now() - Dict.started) / 1000) }); c.status = c.form ? 'review' : 'draft'; touch(c); drawSegs(); syncOrg(); }
+    if (t) { c.segs.push({ id: uid(), at: Date.now(), topic, text: t, dur }); c.status = c.form ? 'review' : 'draft'; touch(c); drawSegs(); syncOrg(); }
   };
   $rec.onclick = async () => {
-    if (!SR) return dock.querySelector('#type').click();
+    if (Dict.pending) return;
+    if (!canDictate()) return dock.querySelector('#type').click();
     if (Dict.active) return finish();
     live = document.createElement('div');
     live.className = 'seg live';
@@ -1133,12 +1267,12 @@ function paneRecord(c, $p) {
     $rec.classList.add('on'); $rec.setAttribute('aria-label', 'Stop recording');
     tick = setInterval(() => { $timer.textContent = mmss(Math.round((Date.now() - Dict.started) / 1000)); }, 500);
   };
-  dock.querySelector('#type').onclick = () => {
-    if (Dict.active) finish();
+  dock.querySelector('#type').onclick = async () => {
+    if (Dict.active) await finish();
     c.segs.push({ id: uid(), at: Date.now(), topic, text: '' }); touch(c); drawSegs();
     const ts = $segs.querySelectorAll('textarea'); ts[ts.length - 1].focus();
   };
-  $org.onclick = () => { if (Dict.active) finish(); runOrganize(c); };
+  $org.onclick = async () => { if (Dict.active) await finish(); runOrganize(c); };
 }
 
 async function runOrganize(c) {
@@ -1249,7 +1383,7 @@ function paneReview(c, $p) {
     <div class="fields">${FIELDS.map(([k, , , t, h]) => {
       const fl = flags.filter(f => f.muc === k);
       return `<div class="field${c.form[k].trim() ? '' : ' blank'}" data-k="${k}">
-        <div class="fh"><b>${esc(t)}${h ? `<small>${esc(h)}</small>` : ''}</b>${k === 'mach_mau' && typeof PAD !== 'undefined' ? '<button class="padbtn" type="button">Staging</button>' : ''}${SR ? `<button class="mic" type="button" aria-label="Dictate into ${esc(t)}">🎤</button>` : ''}</div>
+        <div class="fh"><b>${esc(t)}${h ? `<small>${esc(h)}</small>` : ''}</b>${k === 'mach_mau' && typeof PAD !== 'undefined' ? '<button class="padbtn" type="button">Staging</button>' : ''}${canDictate() ? `<button class="mic" type="button" aria-label="Dictate into ${esc(t)}">🎤</button>` : ''}</div>
         <textarea aria-label="${esc(t)}" placeholder="Empty — dictate or type">${esc(c.form[k])}</textarea>
         ${k === 'mach_mau' ? '<div class="padbox" hidden></div>' : ''}
         ${fl.length ? `<div class="flags">${fl.map(f => `<div class="flag"><b>Check:</b> ${esc(f.noi_dung)} — ${esc(f.ly_do)}</div>`).join('')}</div>` : ''}
@@ -1271,15 +1405,16 @@ function paneReview(c, $p) {
     t.onchange = () => { c.form[k] = t.value; touch(c); };
     if (mic) mic.onclick = async () => {
       if (mic.classList.contains('on')) {
-        const add = Dict.stop(); mic.classList.remove('on');
+        mic.classList.remove('on');
+        const add = await Dict.stop();
         $p.querySelectorAll('.mic').forEach(x => (x.disabled = false));
-        if (add) { t.value = (t.value.trim() ? t.value.trim() + '\n' : '') + add; c.form[k] = t.value; touch(c); autosize(t); f.classList.remove('blank'); }
+        t.value = joinText(t.dataset.base, add, '\n'); c.form[k] = t.value; touch(c); autosize(t); f.classList.toggle('blank', !t.value.trim());
         return;
       }
-      if (Dict.active) return;
-      const base = t.value.trim();
+      if (Dict.active || Dict.pending) return;
+      const base = t.dataset.base = t.value.trim();
       const ok = await Dict.start((fin, interim, failed) => {
-        t.value = (base ? base + '\n' : '') + fin + (interim ? ' ' + interim : ''); autosize(t);
+        t.value = joinText(base, joinText(fin, interim), '\n'); autosize(t);
         if (failed) { mic.classList.remove('on'); $p.querySelectorAll('.mic').forEach(x => (x.disabled = false)); }
       });
       if (!ok) return;
@@ -1394,13 +1529,17 @@ function renderSettings() {
       <button type="button" id="saveor">Save</button>
     </div>
     <div class="card set">
-      <p class="small" style="margin:0">Speech recognition: ${SR ? 'available (Vietnamese, Safari/Apple).' : 'not available in this browser — use the microphone on the iPhone keyboard.'} The first time you record, the iPhone asks for microphone and speech recognition access: tap Allow.</p>
+      <label>Speech recognition
+        <select id="stt"><option value="whisper"${C.stt === 'whisper' ? ' selected' : ''}>Groq Whisper — more accurate for medical terms (text appears after Stop)</option><option value="device"${C.stt !== 'whisper' ? ' selected' : ''}>iPhone — live text while speaking</option></select>
+        <small>Whisper sends the recorded audio to Groq (same free key; the personal glossary steers the spelling). Audio cannot be masked, so do not say patient names — enter names in the patient card instead. iPhone recognition: ${SR ? 'available' : 'not available in this browser'}. The first time, the iPhone asks for microphone access: tap Allow.</small>
+      </label>
+      <button type="button" id="savestt">Save</button>
       <button type="button" id="wipe" class="danger">Delete all cases (${S.cases.length})</button>
     </div>`;
   wireTabs();
   const $k = document.getElementById('key');
   document.getElementById('show').onclick = e => { $k.type = $k.type === 'password' ? 'text' : 'password'; e.target.textContent = $k.type === 'password' ? 'Show' : 'Hide'; };
-  const collect = () => { C.groqKey = $k.value.trim(); try { if (C.groqKey) localStorage.setItem(SHARED_GROQ, C.groqKey); } catch {} C.model = document.getElementById('model').value; C.glossary = document.getElementById('gloss').value; C.keepDays = Math.max(0, parseInt(document.getElementById('keep').value, 10) || 0); saveCfg(); };
+  const collect = () => { C.groqKey = $k.value.trim(); try { if (C.groqKey) localStorage.setItem(SHARED_GROQ, C.groqKey); } catch {} C.model = document.getElementById('model').value; C.glossary = document.getElementById('gloss').value; C.keepDays = Math.max(0, parseInt(document.getElementById('keep').value, 10) || 0); C.stt = document.getElementById('stt').value; saveCfg(); };
   document.getElementById('saveset').onclick = () => { collect(); toast('Settings saved'); Cred.check(); };
   document.getElementById('saveor').onclick = () => {
     C.gClientId = document.getElementById('gcid').value.trim(); C.gCalendarId = document.getElementById('gcal').value.trim() || 'primary';
@@ -1412,6 +1551,7 @@ function renderSettings() {
     try { $r.textContent = '✓ Key works: ' + (await checkGroqKey()); }
     catch (e) { $r.textContent = '✗ ' + apiError(e); }
   };
+  document.getElementById('savestt').onclick = () => { C.stt = document.getElementById('stt').value; saveCfg(); toast(C.stt === 'whisper' && !C.groqKey ? 'Saved — Whisper needs the Groq key above' : 'Saved'); };
   document.getElementById('wipe').onclick = () => {
     if (!S.cases.length || !confirm(`Permanently delete ${S.cases.length} case${S.cases.length > 1 ? 's' : ''}${Sync.user ? ' (on this device and on Supabase)' : ' on this device'}?`)) return;
     S.cases.map(c => c.id).forEach(forget); toast('All cases deleted'); renderSettings();
@@ -1422,5 +1562,6 @@ expired();
 route();
 Cred.check();
 orPreload(); // preload Google sign-in (see GIS_URL)
+englishTags().then(ch => ch && quietRoute());
 Sync.init().then(() => { if (Sync.state !== 'off') quietRoute(); });
 })();

@@ -11,8 +11,10 @@ const ORS = (() => {
   const COLS = { order: "STT", room: "PMO", dept: "KHOA", diagnosis: "CHẨN ĐOÁN", procedure: "PP PHẨU THUẬT" };
   // Patient name / age columns (header wording varies). They are shown in the OR tab on this device only:
   // never sent to the AI and never written to Google Calendar (eventText does not use them).
-  const NAME_HEAD = /^(họ (và )?tên( bệnh nhân| người bệnh)?|tên (bệnh nhân|người bệnh)|bệnh nhân|người bệnh)$/;
-  const AGE_HEAD = /^(tuổi|năm sinh|ns|ngày sinh)$/;
+  // headers are matched loosely: "HỌ VÀ TÊN", "Họ tên BN", "TÊN BỆNH NHÂN", "HỌ & TÊN", titles split over two lines…
+  const NOT_NAME = /thuật|bác sĩ|(^|\s)bs(\s|$)|ptv|gây mê|(^|\s)mê(\s|$)|khoa|phòng|dụng cụ|điều dưỡng/;
+  const isNameHead = h => !NOT_NAME.test(h) && (/họ\s*(và|&|\/)?\s*tên/.test(h) || /^tên(\s|$)/.test(h) || /^(bệnh nhân|người bệnh|bn)$/.test(h) || /tên\s*(bn|bệnh nhân|người bệnh)/.test(h));
+  const AGE_HEAD = /^(tuổi|năm sinh|ns|ngày sinh|ngày tháng năm sinh)$|^tuổi(\s|$)|năm\s*sinh|^nam\s*\/?\s*nữ.*tuổi/;
   const DATE_RE = /NGÀ[YY]\s+(\d{2})[./](\d{2})[./](\d{4})/i;
 
   // ---- grouping + translation (same as subspecialty.py) ----
@@ -76,10 +78,10 @@ const ORS = (() => {
     // header row: the first row containing both KHOA and STT (row 5 in the sample file)
     const hi = rows.findIndex(r => r && r.some(c => norm(c).toLowerCase() === "khoa") && r.some(c => norm(c).toLowerCase() === "stt"));
     if (hi < 0) throw new Error("Header row (STT / KHOA) not found in the spreadsheet");
-    const head = rows[hi].map(c => norm(c).toLowerCase());
+    const head = rows[hi].map(c => norm(c).normalize("NFC").toLowerCase().replace(/\s+/g, " "));
     const col = Object.fromEntries(Object.entries(COLS).map(([k, n]) => [k, head.indexOf(n.toLowerCase())]));
     if (col.dept < 0) throw new Error("KHOA column not found");
-    col.name = head.findIndex(h => NAME_HEAD.test(h)); col.age = head.findIndex(h => AGE_HEAD.test(h));
+    col.name = head.findIndex(isNameHead); col.age = head.findIndex(h => AGE_HEAD.test(h));
     const data = rows.slice(hi + 1).map((r, i) => ({ i, get: k => (col[k] >= 0 ? norm((r || [])[col[k]]) : "") }));
     // order within an OR is computed over the WHOLE sheet (departments share ORs), before filtering by department
     const pos = new Map(), byRoom = new Map();
@@ -89,11 +91,13 @@ const ORS = (() => {
       list.sort((a, b) => { const x = sortKey(a), y = sortKey(b); return x[0] - y[0] || x[1] - y[1]; });
       list.forEach((d, j) => pos.set(d.i, [j + 1, list.length]));
     }
-    return data.filter(d => d.get("dept").toLowerCase().includes(DEPARTMENT)).map(d => ({
+    const out = data.filter(d => d.get("dept").toLowerCase().includes(DEPARTMENT)).map(d => ({
       order: d.get("order"), room: d.get("room"), diagnosis: d.get("diagnosis"), procedure: d.get("procedure"),
       name: d.get("name"), age: ageOf(d.get("age")),
       position: pos.get(d.i)?.[0] ?? null, count: pos.get(d.i)?.[1] ?? null,
     }));
+    if (col.name < 0) out.headers = head.filter(Boolean); // column titles only, shown so the user can report the right one
+    return out;
   }
 
   // ---- events (same as calendar_updater.py) ----
@@ -209,7 +213,7 @@ const ORS = (() => {
       if (!part?.body?.attachmentId) continue;
       const att = await api(token, `${GM}/messages/${id}/attachments/${part.body.attachmentId}`);
       const ops = await enrichSafe(parseRows(readXlsx(b64(att.data))), enrich);
-      return { date, ops, ai: !!ops.ai, aiError: ops.aiError };
+      return { date, ops, ai: !!ops.ai, aiError: ops.aiError, headers: ops.headers };
     }
     return null;
   }

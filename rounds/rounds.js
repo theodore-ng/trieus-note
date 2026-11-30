@@ -770,7 +770,7 @@ async function orRun() {
     await loadScript(XLSX_URL);
     const res = await ORS.run({ token: Gtok.token, calendarId: C.gCalendarId || 'primary', days: C.orDays || 2, readXlsx, enrich: orAI() });
     C.orLast = Date.now(); saveCfg();
-    res.forEach(r => r.date && r.ops && orStore(r.date, r.ops, r.ai));
+    res.forEach(r => r.date && r.ops && orStore(r.date, r.ops, r.ai, r.aiError, r.ops.headers));
     if (location.hash === '#or') renderOR();
     const d = x => (x ? x.split('-').reverse().join('/') : '—');
     const MSG = { created: '✓ Added to Calendar', exists: 'Already in Calendar', nocases: 'No Pt tim cases', noxlsx: 'No .xlsx attachment', nodate: 'No date in the email subject', error: '✗ Error (will retry next time)' };
@@ -807,7 +807,7 @@ Patient names are never included; ignore any placeholder such as [ẩn].
 Return exactly one result per input item, with the same i.`;
 const OR_AI_SCHEMA = { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: {
   i: { type: 'integer' }, group: { type: 'string', enum: [...ORS.ORDER, 'Other'] }, dx_en: { type: 'string' }, en: { type: 'string' },
-}, required: ['i', 'group', 'en'], additionalProperties: false } } }, required: ['items'], additionalProperties: false };
+}, required: ['i', 'group', 'dx_en', 'en'], additionalProperties: false } } }, required: ['items'], additionalProperties: false };
 const orKey = op => `${op.diagnosis || ''}␟${op.procedure || ''}`.normalize('NFC').toLowerCase();
 /** enrich() for orschedule.js: one Groq call for the texts not cached yet. Returns [{group, en}] aligned with ops. */
 async function orEnrich(ops) {
@@ -829,8 +829,20 @@ const readXlsx = u8 => { const wb = XLSX.read(u8, { type: 'array' }); return XLS
 const OR_KEY = 'trieusnote_ttba_or';
 let orCache = {}; try { orCache = JSON.parse(localStorage.getItem(OR_KEY)) || {}; } catch {}
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-function orStore(date, ops, ai) {
-  orCache[date] = { ops, at: Date.now(), ai: !!ai };
+// A day saved earlier may lack the English text (older version, or the AI failed): redo the AI step from the saved list,
+// without Gmail. Tried once per day per page load so a failing AI does not loop.
+const orRetried = new Set();
+async function orReEnrich(date) {
+  const hit = orCache[date];
+  if (!hit || !C.groqKey || orRetried.has(date) || !hit.ops.some(o => (o.diagnosis && !o.dx_en) || (o.procedure && !o.en))) return;
+  orRetried.add(date);
+  const box = document.getElementById('orday'); box?.insertAdjacentHTML('afterbegin', '<p class="small muted" id="oraiwait">Translating with AI…</p>');
+  const ops = await ORS.enrichSafe(hit.ops.map(o => ({ ...o })), orEnrich);
+  orStore(date, ops, ops.ai, ops.aiError, hit.headers);
+  if (location.hash === '#or') renderOR();
+}
+function orStore(date, ops, ai, aiError, headers) {
+  orCache[date] = { ops, at: Date.now(), ai: !!ai, ...(aiError ? { aiError } : {}), ...(headers ? { headers } : {}) };
   const keep = ymd(new Date(Date.now() - 7 * 864e5)); Object.keys(orCache).forEach(k => k < keep && delete orCache[k]);
   try { localStorage.setItem(OR_KEY, JSON.stringify(orCache)); } catch {}
 }
@@ -845,10 +857,10 @@ function orDayHtml(hit) {
   const orig = op => (op.dx_en || op.en) ? `<div class="orvi" lang="vi" hidden>${op.diagnosis ? `<p><i>CĐ</i>${esc(op.diagnosis)}</p>` : ''}${op.procedure ? `<p><i>PT</i>${esc(op.procedure)}</p>` : ''}</div>` : '';
   return `<div class="orday">${rooms.map(([room, l]) => `<section class="card orroom"><header><b>OR ${esc(room || 'n/a')}</b><small>${l.length} case${l.length > 1 ? 's' : ''}</small></header><ol>${l.sort((a, b) => (a.position ?? 99) - (b.position ?? 99)).map(op =>
     `<li><span class="orpos" title="Order in this OR (all departments)"><b>${op.position || '–'}</b><small>${op.count ? 'of ' + op.count : ''}</small></span><div class="orcase">
-      <p class="orname">${op.name ? `<b>${esc(op.name)}</b>` : '<b class="muted">Name not in sheet</b>'}${op.age ? `<small>${esc(op.age)} y</small>` : ''}</p>
+      <p class="orname">${op.name ? `<b>${esc(op.name)}</b>` : `<b class="muted">${'name' in op ? 'No name in the sheet' : 'Name: tap Reload from Gmail'}</b>`}${op.age ? `<small>${esc(op.age)} y</small>` : ''}</p>
       ${line('Dx', op.dx_en, op.diagnosis)}${line('Op', op.en, op.procedure || '(procedure not specified)')}${orig(op)}
       <span class="tags"><em class="tag">${esc(ORS.LABELS[op.group || ORS.classify(op.diagnosis, op.procedure)] || 'Other')}</em></span></div></li>`).join('')}</ol></section>`).join('')}</div>
-    <p class="small muted" style="margin:0">${hit.ops.length} case${hit.ops.length > 1 ? 's' : ''} · ${rooms.length} OR${rooms.length > 1 ? 's' : ''} · loaded ${fmtTime(hit.at)}${hit.ai ? ' · English by AI — tap a case to see the Vietnamese original' : ''}</p>`;
+    <p class="small muted" style="margin:0">${hit.ops.length} case${hit.ops.length > 1 ? 's' : ''} · ${rooms.length} OR${rooms.length > 1 ? 's' : ''} · loaded ${fmtTime(hit.at)}${hit.ai ? ' · English by AI — tap a case to see the Vietnamese original' : ''}</p>${hit.ops.some(op => !('name' in op)) ? '<p class="notice small">This list was saved by an older version without patient names: tap <b>Reload from Gmail</b>.</p>' : hit.headers ? `<p class="notice small">No patient-name column found. Column titles in this sheet: <b>${esc(hit.headers.join(' | '))}</b> — send these to update the app.</p>` : ''}${hit.aiError ? `<p class="flag">AI could not translate this list (${esc(hit.aiError)}), so the Vietnamese original is shown. Tap Reload from Gmail to try again.</p>` : ''}`;
 }
 function renderOR() {
   const d = new Date(); d.setDate(d.getDate() + orDay);
@@ -870,6 +882,7 @@ function renderOR() {
   $app.querySelectorAll('.daytabs [data-d]').forEach(b => (b.onclick = () => { orDay = +b.dataset.d; renderOR(); }));
   document.getElementById('orload').onclick = () => googleSignIn(err => (err ? (document.getElementById('orday').innerHTML = `<p class="flag">${esc(err)}</p>`) : orFetch(date)));
   if (!hit && gOk()) orFetch(date);
+  else if (hit) orReEnrich(date);
 }
 async function orFetch(date) {
   const box = document.getElementById('orday'); if (!box) return;
@@ -881,7 +894,7 @@ async function orFetch(date) {
     if (window.__TTBA_OR_MOCK__) { r = await window.__TTBA_OR_MOCK__(date); if (r) { r.ops = await ORS.enrichSafe(r.ops, orAI()); r.ai = !!r.ops.ai; r.aiError = r.ops.aiError; } } // mock for tests only
     else r = await ORS.fetchDay({ token: Gtok.token, date, readXlsx, enrich: orAI() });
     if (!r) { box.innerHTML = '<p class="empty">No schedule email for this date in Gmail yet.</p>'; return; }
-    orStore(date, r.ops, r.ai); if (location.hash === '#or') renderOR();
+    orStore(date, r.ops, r.ai, r.aiError, r.headers || r.ops.headers); if (location.hash === '#or') renderOR();
   } catch (e) {
     if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); box.innerHTML = '<p class="flag">Google sign-in expired. Tap Load again.</p>'; }
     else box.innerHTML = `<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.message)}</p>`;

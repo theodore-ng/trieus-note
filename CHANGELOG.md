@@ -2,6 +2,16 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.9.3 – 30/11/2026
+
+- **Sửa lỗi Dx (chẩn đoán) vẫn hiện tiếng Việt ở tab OR:** mẫu JSON gửi Groq thiếu khai báo trường `dx_en` là bắt buộc, nên Groq ở chế độ strict từ chối và app lặng lẽ dùng bản tiếng Việt.
+  - Lịch đã lưu trên máy mà thiếu tiếng Anh giờ được AI dịch lại tự động khi mở tab OR, không cần đọc lại Gmail.
+  - Nếu AI lỗi, tab OR hiện thông báo lý do thay vì im lặng.
+- **Tên bệnh nhân:**
+  - nhận cột họ tên linh hoạt hơn ("HỌ VÀ TÊN", "Họ tên BN", "TÊN BỆNH NHÂN", "HỌ & TÊN", tiêu đề xuống dòng…), cũng như cột tuổi / năm sinh;
+  - lịch lưu từ bản cũ (chưa có tên) có nhắc bấm Reload from Gmail;
+  - nếu file không có cột tên, app hiện danh sách tiêu đề cột để báo lại.
+
 ## 3.9.2 – 30/11/2026
 
 - **Tab OR** trình bày lại cho đều:

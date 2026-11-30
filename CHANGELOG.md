@@ -2,6 +2,13 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.7.1 – 30/11/2026
+
+- Rounds › Settings:
+  - nút **Get a free key ↗** mở thẳng trang console.groq.com/keys;
+  - hướng dẫn 5 bước lấy khóa Groq miễn phí, tự mở khi chưa có khóa: đăng nhập, Create API Key, Copy, dán và Test key, bật Zero Data Retention;
+  - thông báo thiếu khóa trên màn Ward chỉ tới hướng dẫn này.
+
 ## 3.7.0 – 30/11/2026
 
 - Lịch mổ dùng **AI (Groq)** để đọc thông minh hơn quy tắc từ khóa:

@@ -267,3 +267,7 @@ header .headin { flex-wrap: nowrap; }
 .orcal { display: grid; gap: 8px; padding: 12px; }
 #orsync:disabled { opacity: .7; }
 .orroom li small.oren { font-style: italic; }
+.btnlink { display: inline-flex; align-items: center; height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; color: var(--accent); text-decoration: none; font-weight: 600; font-size: 15px; background: var(--card); }
+.keyhelp { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.keyhelp summary { cursor: pointer; }
+.keyhelp ol { padding-left: 18px; line-height: 1.55; margin: 6px 0; }

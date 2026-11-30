@@ -658,7 +658,7 @@ const Cred = {
   },
   banner() {
     const m = [];
-    if (this.ai === 'missing') m.push('<b>AI:</b> add your free Groq API key in <a href="#settings">Settings</a> to use voice commands and summaries.');
+    if (this.ai === 'missing') m.push('<b>AI:</b> add a free Groq API key in <a href="#settings">Settings</a> (step-by-step guide there, about 1 minute) to use voice commands, summaries and the smarter OR list.');
     if (this.ai === 'bad') m.push(`<b>AI:</b> ${esc(this.aiMsg)} (<a href="#settings">Settings</a>)`);
     const g = this.google();
     if (g === 'missing') m.push('<b>Google:</b> set up the Client ID in <a href="#settings">Settings</a> for the OR schedule.');
@@ -1333,9 +1333,16 @@ function renderSettings() {
     <div class="set card">
       <label>Groq API key (free)
         <div class="row"><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_…" class="grow" value="${esc(C.groqKey)}"><button type="button" id="show" class="ghost">Show</button></div>
-        <small>Create a free key at console.groq.com › API Keys. It is stored only in this device's browser. In the Groq console, turn on <b>Zero Data Retention</b> (Settings › Data Controls). Patient names are masked on this device before sending. The key is shared with the Vascular Flow app on this device (either app can set it). Do not use the key on a shared device.</small>
+        <small>Stored only in this device's browser (shared with the Vascular Flow app on this device). Patient names are masked before sending. Do not use the key on a shared device.</small>
       </label>
-      <div class="row"><button type="button" id="test">Test key</button><span id="testres" class="small muted"></span></div>
+      <div class="row"><button type="button" id="test">Test key</button><a class="ghost btnlink" href="https://console.groq.com/keys" target="_blank" rel="noopener">Get a free key ↗</a><span id="testres" class="small muted"></span></div>
+      <details class="small keyhelp"${C.groqKey ? '' : ' open'} id="keyhelp"><summary><b>How to get a free Groq key (about 1 minute)</b></summary><ol>
+        <li>Tap <b>Get a free key ↗</b> (opens <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a>). Sign in with your Google account — no credit card needed.</li>
+        <li>Tap <b>Create API Key</b>, give it a name (e.g. “Rounds”), tap <b>Submit</b>.</li>
+        <li>Tap <b>Copy</b> next to the key (starts with <code>gsk_</code>). Groq shows it only once.</li>
+        <li>Come back here, paste it into <b>Groq API key</b> above, tap <b>Test key</b>, then <b>Save settings</b>.</li>
+        <li>Recommended: in the Groq console open <b>Settings › Data Controls</b> and turn on <b>Zero Data Retention</b>, so Groq keeps no logs of your requests.</li>
+      </ol><p style="margin:0">Free plan: about 1,000 requests and 200,000 tokens a day — enough for a normal ward round. If a key is ever exposed, delete it on the same page and create a new one.</p></details>
       <label>Model
         <select id="model">${MODELS.map(([id, l]) => `<option value="${id}"${id === C.model ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>
         <small>Free tier: about 1,000 requests and 200,000 tokens per day, 8,000 tokens per minute; one case summary uses roughly 4,000–8,000 tokens.</small>

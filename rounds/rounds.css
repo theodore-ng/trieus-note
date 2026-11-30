@@ -260,8 +260,8 @@ header .headin { flex-wrap: nowrap; }
 .appic.pass { border-color: #3f8a4a; }
 .appic.fail { border-color: var(--down); }
 .appic.chk { border-style: dashed; }
-.appic.claude { background: #d97757; }
-.appic.claude svg { width: 20px; height: 20px; }
+.appic.ai { background: var(--ink); }
+.appic.ai span { font: 700 14px/1 var(--sans, sans-serif); color: #fff; letter-spacing: .02em; }
 .appic.google { background: #fff; }
 .appic.google span { font: 700 19px/1 Arial, sans-serif; color: #4285f4; }
 .orcal { display: grid; gap: 8px; padding: 12px; }

@@ -2,6 +2,19 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.6.0 – 30/11/2026
+
+- Rounds: **thay Claude bằng Groq (miễn phí)**, theo cách repo `vascular-patient-manage` đang dùng.
+  - Gọi thẳng API Groq từ trình duyệt; model mặc định GPT-OSS 120B, có thể chọn GPT-OSS 20B.
+  - Đầu ra JSON theo đúng mẫu (strict). Áp dụng cho cả tóm tắt bệnh án, lệnh ở giường và sơ đồ phòng.
+  - Settings có ô **Groq API key** (tạo miễn phí ở console.groq.com). Khóa Claude cũ trên máy bị xóa khi mở bản này.
+  - Biểu tượng trạng thái đổi thành **AI**.
+- **Họ tên bệnh nhân không còn gửi đi**:
+  - trước khi gửi, app thay tên bệnh nhân đang nằm và tên mới được nói trong câu lệnh bằng `[TÊN]`, `[TÊN MỚI]`, `[TÊN 2]`…;
+  - khi nhận kết quả, app điền lại tên thật ngay trên máy;
+  - bản tóm tắt bệnh án thay tên bằng `[ẩn]`.
+- Thông báo lỗi riêng cho giới hạn của gói miễn phí (token mỗi phút, số lần gọi mỗi ngày). Bỏ dòng ước tính chi phí; giờ chỉ hiện số token.
+
 ## 3.5.2 – 30/11/2026
 
 - Trang chủ: thứ tự app **Rounds → Finance → Notes → Procedure Catalog**, mỗi app chỉ một dòng mô tả ngắn (dài quá thì cắt bằng "…").

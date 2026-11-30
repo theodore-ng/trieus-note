@@ -1,6 +1,7 @@
 /* Rounds — ward rounds on iPhone: patients by room/bed, today's OR list, dictated case summaries.
    - Speech → text: Safari's Web Speech API (vi-VN); otherwise type or use the iOS keyboard mic.
-   - Text → form: Claude (Anthropic SDK, called directly from the browser with a key stored on the device), JSON-schema output.
+   - Text → form: an LLM on Groq (free tier, OpenAI-compatible API called directly from the browser with a key stored on the device),
+     strict JSON-schema output. Patient names are masked on the device before anything is sent (maskNames / unmask).
    - Data: the device's localStorage (working copy, works offline); when signed in to Trieu's Note it syncs to
      the Supabase table ttba_cases (per-user RLS). The API key and settings stay on each device.
    Storage keys, the ttba_cases table and patient field names (c.bn.ten, tuoi…) keep their original names on purpose:
@@ -9,13 +10,12 @@
 'use strict';
 
 const KEY = 'trieusnote_ttba_v1', CFG = 'trieusnote_ttba_cfg';
-const SDK_URL = 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.8.0/+esm';
+const GROQ_URL = 'https://api.groq.com/openai/v1';
+// Groq models with strict JSON-schema output (structured outputs)
 const MODELS = [
-  ['claude-opus-5-5', 'Claude Opus 5.5 — most accurate (default)', 4, 20],
-  ['claude-sonnet-5-5', 'Claude Sonnet 5.5 — faster, cheaper', 2, 10],
-  ['claude-haiku-5-5', 'Claude Haiku 5.5 — cheapest', 0.1, 0.5],
+  ['openai/gpt-oss-120b', 'GPT-OSS 120B — most accurate (default)'],
+  ['openai/gpt-oss-20b', 'GPT-OSS 20B — faster'],
 ];
-const USD_VND = 26000; // only for the displayed cost estimate
 
 // Summary template: [key, Vietnamese title (export), Vietnamese hint, English title (UI), English hint]
 const FIELDS = [
@@ -34,7 +34,7 @@ const FIELDS = [
   ['huong_tiep', 'Hướng điều trị và chế độ tiếp theo', '', 'Plan and follow-up', ''],
 ];
 const FKEYS = FIELDS.map(f => f[0]);
-// [key, Vietnamese name (sent to Claude), English label (UI)]
+// [key, Vietnamese name (sent to the AI), English label (UI)]
 const TOPICS = [['', 'Tự do', 'Free'], ['benh_su', 'Bệnh sử', 'History'], ['tien_su', 'Tiền sử', 'Past hx'], ['kham', 'Khám', 'Exam'], ['mach_mau', 'Mạch máu', 'Vascular'], ['cls', 'CLS', 'Labs/imaging'], ['cd', 'Chẩn đoán', 'Diagnosis'], ['dieu_tri', 'Điều trị', 'Treatment'], ['ra_vien', 'Ra viện', 'Discharge']];
 const TOPIC_NAME = Object.fromEntries(TOPICS.map(([k, v]) => [k, v])), TOPIC_EN = Object.fromEntries(TOPICS.map(([k, , e]) => [k, e]));
 const DEFAULT_GLOSSARY = `# One per line: as heard (Vietnamese) = standard spelling; lines starting with # are ignored
@@ -75,8 +75,10 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Could not save: browser storage is full or blocked'); } Sync.soon(); };
 const saveCfg = () => { try { localStorage.setItem(CFG, JSON.stringify(C)); } catch {} };
 const S = load(KEY, { cases: [] });
-const C = Object.assign({ key: '', model: MODELS[0][0], glossary: DEFAULT_GLOSSARY, keepDays: 30, gClientId: '', gCalendarId: 'primary', orDays: 2 }, load(CFG, {}));
+const C = Object.assign({ groqKey: '', model: MODELS[0][0], glossary: DEFAULT_GLOSSARY, keepDays: 30, gClientId: '', gCalendarId: 'primary', orDays: 2 }, load(CFG, {}));
 // OAuth Client ID (Web application, origin https://theodore-ng.github.io) — not a secret; used when a device has none set
+// 3.6.0: Claude was replaced by Groq — forget the old Claude key and model on this device
+if ('key' in C || !MODELS.some(m => m[0] === C.model)) { delete C.key; C.model = MODELS[0][0]; saveCfg(); }
 const DEFAULT_GCID = '170903685009-9c8ajtomrp6j4ac3tdb4vuc4qe48sfmt.apps.googleusercontent.com';
 if (!C.gClientId) C.gClientId = DEFAULT_GCID;
 S.gone ||= [];
@@ -236,21 +238,59 @@ const Dict = {
   },
 };
 
-// ---------- Claude ----------
-let sdkMod;
-async function claude() {
-  if (!C.key) throw Object.assign(new Error('No Claude API key yet. Paste one in Settings.'), { code: 'nokey' });
-  sdkMod ||= await import(SDK_URL);
-  const Anthropic = sdkMod.default;
-  return new Anthropic({ apiKey: C.key, dangerouslyAllowBrowser: true });
+// ---------- AI (Groq) ----------
+// Patient names never leave the device: known names and name-like phrases are replaced by placeholders before sending.
+const NAME_NOW = '[TÊN]', NAME_NEW = '[TÊN MỚI]';
+const SURNAMES = 'Nguyễn|Trần|Lê|Phạm|Hoàng|Huỳnh|Phan|Vũ|Võ|Đặng|Bùi|Đỗ|Hồ|Ngô|Dương|Lý|Đinh|Trương|Lâm|Mai|Đoàn|Cao|Lưu|Tôn|Thái|Tạ|Châu|Trịnh|Hà|Kiều|Quách|Lương|Đào|Tăng|Phùng|Mạc|Thân|Diệp|Hứa|Tô|Vương|Chu|Giang|Lục|Nghiêm|Lại|Kim|Bạch|Thạch|Triệu|Từ|Âu|Văn';
+const UW = String.raw`\p{Lu}[\p{Ll}\p{M}]*`;
+// "tên Nguyễn Văn A", "bệnh nhân Trần Thị B", "ông Lê Văn C"… (2–5 capitalised words after a cue word)
+const NAME_CUE = new RegExp(String.raw`((?<!\p{L})(?:[Hh]ọ và tên|[Hh]ọ tên|[Tt]ên là|[Tt]ên|[Bb]ệnh nhân|BN|[Bb]n|[Ôô]ng|[Bb]à|[Aa]nh|[Cc]hị|[Cc]ô|[Cc]hú|[Bb]ác)\s+)(${UW}(?:\s+${UW}){1,4})`, 'gu');
+// any common Vietnamese surname followed by 1–4 capitalised words
+const NAME_SUR = new RegExp(String.raw`(?<!\p{L})(?:${SURNAMES})(?:\s+${UW}){1,4}(?!\p{L})`, 'gu');
+const escRe = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Mask names in `text`. known = names already on file (→ NAME_NOW); other detected names → NAME_NEW. Returns {text, found[]}. */
+function maskNames(text, known = []) {
+  let t = String(text || '').normalize('NFC'); const found = [];
+  for (const k of known.map(x => (x || '').trim().normalize('NFC')).filter(x => x.length > 2)) t = t.replace(new RegExp(escRe(k), 'giu'), NAME_NOW);
+  const tag = name => { let i = found.indexOf(name); if (i < 0) i = found.push(name) - 1; return slot(i); };
+  t = t.replace(NAME_CUE, (m, cue, name) => cue + tag(name));
+  t = t.replace(NAME_SUR, m => tag(m));
+  return { text: t, found };
+}
+// first new name = [TÊN MỚI], further names = [TÊN 2], [TÊN 3]…
+const slot = i => (i ? `[TÊN ${i + 1}]` : NAME_NEW);
+/** Put real names back into a string returned by the AI. */
+const unmask = (x, now, found) => found.reduce((t, n, i) => t.split(slot(i)).join(n), String(x ?? '').split(NAME_NOW).join(now || ''));
+/** Call the Groq model with a strict JSON schema. effort = reasoning effort (low | medium | high). */
+async function llmJSON({ system, content, schema, effort = 'medium', max_tokens = 4000, name = 'result' }) {
+  if (!C.groqKey) throw Object.assign(new Error('No Groq API key yet. Paste one in Settings.'), { code: 'nokey' });
+  const body = {
+    model: C.model, temperature: 0.2, max_completion_tokens: max_tokens, reasoning_effort: effort,
+    messages: [{ role: 'system', content: system }, { role: 'user', content }],
+    response_format: { type: 'json_schema', json_schema: { name, strict: true, schema } },
+  };
+  let res;
+  if (window.__TTBA_MOCK__) res = await window.__TTBA_MOCK__(body); // tests only
+  else {
+    const r = await fetch(GROQ_URL + '/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + C.groqKey }, body: JSON.stringify(body) });
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error?.message || ''; } catch {} throw Object.assign(new Error(m || 'HTTP ' + r.status), { status: r.status }); }
+    res = await r.json();
+  }
+  const ch = res.choices?.[0];
+  if (ch?.finish_reason === 'length') throw new Error('The result was too long and got cut off. Organise fewer segments at a time.');
+  const txt = ch?.message?.content;
+  if (!txt) throw new Error('The AI returned no content. Try again.');
+  const u = res.usage || {};
+  return { out: JSON.parse(txt), usage: { in: u.prompt_tokens || 0, out: u.completion_tokens || 0, model: res.model || C.model } };
 }
 function glossaryText() {
   return C.glossary.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#') && l.includes('=')).join('\n');
 }
 function buildPrompt(c) {
-  const segs = c.segs.filter(s => s.text.trim()).map((s, i) => `[Đoạn ${i + 1}${s.topic ? ' · chủ đề: ' + TOPIC_NAME[s.topic] : ''}]\n${s.text.trim()}`).join('\n\n');
+  const known = [patientOf(c).ten], mask = x => maskNames(x, known).text.replace(/\[TÊN(?: MỚI| \d+)?\]/g, '[ẩn]');
+  const segs = c.segs.filter(s => s.text.trim()).map((s, i) => `[Đoạn ${i + 1}${s.topic ? ' · chủ đề: ' + TOPIC_NAME[s.topic] : ''}]\n${mask(s.text.trim())}`).join('\n\n');
   const g = glossaryText();
-  const cur = c.form ? JSON.stringify(Object.fromEntries(FKEYS.map(k => [k, c.form[k] || ''])), null, 1) : '';
+  const cur = c.form ? mask(JSON.stringify(Object.fromEntries(FKEYS.map(k => [k, c.form[k] || ''])), null, 1)) : '';
   const b = patientOf(c), e = egfr(b);
   const info = [b.gioi && (b.gioi === 'nu' ? 'nữ' : 'nam'), b.tuoi && b.tuoi + ' tuổi', b.phong && 'phòng ' + b.phong, b.can_nang && b.can_nang + ' kg',
     b.dtd && 'đái tháo đường', b.bmv && 'bệnh mạch vành mạn đã can thiệp', b.creat && `creatinin ${b.creat} µmol/L`, b.khac?.length && 'bệnh nền khác: ' + b.khac.join(', '), e != null && `eGFR ${Math.round(e)} (${ckdG(e)})`].filter(Boolean).join(', ');
@@ -258,39 +298,18 @@ function buildPrompt(c) {
     + (cur ? `Bản hiện tại (bác sĩ đã duyệt/sửa, giữ nguyên và bổ sung):\n${cur}\n\n` : '')
     + `Các đoạn bác sĩ đọc:\n${segs}`;
 }
-/** Call Claude with JSON-schema output. */
-async function claudeJSON({ system, content, schema, effort = 'medium', max_tokens = 16000 }) {
-  const params = {
-    model: C.model, max_tokens, system,
-    messages: [{ role: 'user', content }],
-    output_config: { effort, format: { type: 'json_schema', schema } },
-  };
-  let res;
-  if (window.__TTBA_MOCK__) res = await window.__TTBA_MOCK__(params); // tests only
-  else {
-    const cl = await claude();
-    // Opus / Sonnet: if a safety filter declines, the API retries on a fallback model
-    res = C.model.startsWith('claude-haiku') ? await cl.messages.create(params)
-      : await cl.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
-  }
-  if (res.stop_reason === 'refusal') throw new Error('Claude declined to process this content' + (res.stop_details?.explanation ? ': ' + res.stop_details.explanation : '.'));
-  if (res.stop_reason === 'max_tokens') throw new Error('The result was too long and got cut off. Try fewer segments.');
-  const txt = (res.content || []).find(b => b.type === 'text')?.text;
-  if (!txt) throw new Error('Claude returned no content.');
-  const out = JSON.parse(txt);
-  const m = MODELS.find(x => x[0] === C.model) || MODELS[0], u = res.usage || {};
-  const usd = ((u.input_tokens || 0) * m[2] + (u.output_tokens || 0) * m[3]) / 1e6;
-  return { out, usage: { in: u.input_tokens || 0, out: u.output_tokens || 0, usd, model: res.model || C.model } };
-}
-const organize = c => claudeJSON({ system: SYSTEM, content: buildPrompt(c), schema: SCHEMA });
+
+const organize = c => llmJSON({ system: SYSTEM, content: buildPrompt(c), schema: SCHEMA, effort: 'low', max_tokens: 5000, name: 'case_summary' });
 function apiError(e) {
   const st = e?.status;
   if (e?.code === 'nokey') return e.message;
-  if (st === 401) return 'API key is wrong or revoked (Settings).';
-  if (st === 403) return 'This API key cannot use this model.';
+  if (st === 401) return 'Groq API key is wrong or revoked (Settings).';
+  if (st === 403) return 'This Groq key cannot use this model.';
   if (st === 404) return 'Model not found — pick another model in Settings.';
-  if (st === 429) return 'Rate limit or spend limit reached. Try again in a few minutes.';
-  if (st === 529 || st >= 500) return 'Claude is overloaded. Try again later.';
+  if (st === 413) return 'Too much text for one request on the free tier (8,000 tokens per minute). Organise fewer segments at a time.';
+  if (st === 429) return 'Free-tier limit reached (per minute or per day). Wait a minute and try again.';
+  if (st === 400 && /json|schema/i.test(e.message)) return 'The AI could not produce a valid result. Try again.';
+  if (st >= 500) return 'Groq is having problems. Try again later.';
   if (e instanceof SyntaxError) return 'The result was not in the expected format. Try again.';
   if (!navigator.onLine) return 'No network connection.';
   return e?.message || String(e);
@@ -390,7 +409,7 @@ function demoCase() {
   };
 }
 
-// ---------- patient details (c.bn) — the name stays on the device / Supabase and is NOT sent to Claude for summaries ----------
+// ---------- patient details (c.bn) — the name stays on the device / Supabase and is never sent to the AI ----------
 const PATIENT_DEF = { ten: '', tuoi: '', gioi: '', phong: '', can_nang: '', dtd: false, bmv: false, creat: '' };
 const patientOf = c => Object.assign({}, PATIENT_DEF, c.bn || {});
 const numv = x => { const n = parseFloat(String(x ?? '').replace(',', '.')); return Number.isFinite(n) ? n : null; };
@@ -423,7 +442,7 @@ function patientForm(c) {
   return `<details class="pt"${b.ten ? '' : ' open'}>
     <summary><span class="pt-sum"><b>${esc(caseName(c))}</b><small>${esc(caseSub(c)) || 'Tap to enter name, age, room'}</small></span>${tagsHtml(c)}</summary>
     <form class="pt-form" autocomplete="off" onsubmit="return false">
-      ${tx('ten', 'Full name', 'Kept on device, never sent to Claude', 'text', 'class="wide-in"')}
+      ${tx('ten', 'Full name', 'Kept on device, never sent to the AI', 'text', 'class="wide-in"')}
       <div class="frow">${tx('tuoi', 'Age', '68', 'number', 'inputmode="numeric" min="0" max="120"')}
         <label class="lbl">Sex<select name="gioi"><option value=""${!b.gioi ? ' selected' : ''}>—</option><option value="nam"${b.gioi === 'nam' ? ' selected' : ''}>Male</option><option value="nu"${b.gioi === 'nu' ? ' selected' : ''}>Female</option></select></label>
         ${tx('phong', 'Room', '12')}${tx('can_nang', 'Weight (kg)', '60', 'number', 'inputmode="decimal" min="0" step="0.1"')}</div>
@@ -432,7 +451,7 @@ function patientForm(c) {
       <label class="lbl">Other comorbidities<input name="khac" value="${esc((b.khac || []).join(', '))}" placeholder="e.g. Hypertension, Heart failure"></label>
       <div class="frow">${tx('creat', 'Creatinine (µmol/L)', '90', 'number', 'inputmode="decimal" min="0" step="1"')}
         <p class="pt-egfr">${e != null ? `eGFR <b>${Math.round(e)}</b> mL/min/1.73 m² · <b>${ckdG(e)}</b>` : 'eGFR: enter creatinine, age, sex'}</p></div>
-      <p class="small muted" style="margin:0">eGFR by CKD-EPI 2021; the "CKD" tag shows when eGFR &lt; 60 (G3a–G5). Comorbidities and creatinine are filled in automatically when Claude organises the case (if dictated); you can edit them.</p>
+      <p class="small muted" style="margin:0">eGFR by CKD-EPI 2021; the "CKD" tag shows when eGFR &lt; 60 (G3a–G5). Comorbidities and creatinine are filled in automatically when the AI organises the case (if dictated); you can edit them.</p>
     </form>
   </details>`;
 }
@@ -598,37 +617,46 @@ function orShow(html) {
 }
 function orBtnState() { const b = document.getElementById('orsync'); if (b) { b.disabled = Or.st === 'run'; b.textContent = Or.st === 'run' ? 'Updating Calendar…' : '⟳ Add to Google Calendar'; } }
 
+/** Check the Groq key by listing models (free, no tokens used); fails with status 404 if the chosen model is gone. */
+async function checkGroqKey() {
+  if (!C.groqKey) throw Object.assign(new Error('No Groq API key yet. Paste one in Settings.'), { code: 'nokey' });
+  const r = await fetch(GROQ_URL + '/models', { headers: { Authorization: 'Bearer ' + C.groqKey } });
+  if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status });
+  const ids = ((await r.json()).data || []).map(m => m.id);
+  if (!ids.includes(C.model)) throw Object.assign(new Error('Model not found'), { status: 404 });
+  return C.model;
+}
 // ---------- credential status (icons in the header) ----------
 const Cred = {
-  claude: 'missing', claudeMsg: '',
+  ai: 'missing', aiMsg: '',
   async check() {
-    if (!C.key) { this.claude = 'missing'; return this.paint(); }
-    const fp = C.key.slice(-8) + C.key.length + C.model;
-    try { if (sessionStorage.getItem('rounds_ck') === fp) { this.claude = 'ok'; return this.paint(); } } catch {}
-    this.claude = 'checking'; this.paint();
+    if (!C.groqKey) { this.ai = 'missing'; return this.paint(); }
+    const fp = C.groqKey.slice(-8) + C.groqKey.length + C.model;
+    try { if (sessionStorage.getItem('rounds_ck') === fp) { this.ai = 'ok'; return this.paint(); } } catch {}
+    this.ai = 'checking'; this.paint();
     try {
-      if (!window.__TTBA_MOCK__) { const cl = await claude(); await cl.models.retrieve(C.model); }
-      this.claude = 'ok'; try { sessionStorage.setItem('rounds_ck', fp); } catch {}
-    } catch (e) { this.claude = 'bad'; this.claudeMsg = apiError(e); }
+      if (!window.__TTBA_MOCK__) await checkGroqKey();
+      this.ai = 'ok'; try { sessionStorage.setItem('rounds_ck', fp); } catch {}
+    } catch (e) { this.ai = 'bad'; this.aiMsg = apiError(e); }
     this.paint();
   },
   google() { return !C.gClientId ? 'missing' : gOk() ? 'ok' : 'idle'; },
   paint() {
     const el = document.getElementById('creds'); if (!el) return;
     // app-icon style: green border = working, red = not yet (grey dashed = checking)
-    const GLYPH = { claude: '<svg viewBox="0 0 24 24" aria-hidden="true"><g stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M12 4.5v15M4.5 12h15M6.7 6.7l10.6 10.6M17.3 6.7 6.7 17.3"/></g></svg>', google: '<span aria-hidden="true">G</span>' };
+    const GLYPH = { ai: '<span aria-hidden="true">AI</span>', google: '<span aria-hidden="true">G</span>' };
     const ic = (k, label, st, tip) => `<button type="button" class="appic ${k} ${st === 'ok' ? 'pass' : st === 'checking' ? 'chk' : 'fail'}" data-k="${k}" title="${esc(label + ': ' + tip)}" aria-label="${esc(label + ': ' + tip)}">${GLYPH[k]}</button>`;
     const g = this.google();
-    el.innerHTML = ic('claude', 'Claude', this.claude, { ok: 'API key works', missing: 'No API key', checking: 'Checking key…', bad: this.claudeMsg }[this.claude])
+    el.innerHTML = ic('ai', 'AI (Groq)', this.ai, { ok: 'API key works', missing: 'No API key', checking: 'Checking key…', bad: this.aiMsg }[this.ai])
       + ic('google', 'Google', g, { ok: 'Signed in', missing: 'Not set up', idle: 'Not signed in — tap to sign in' }[g]);
-    el.querySelector('[data-k="claude"]').onclick = () => go('settings');
+    el.querySelector('[data-k="ai"]').onclick = () => go('settings');
     el.querySelector('[data-k="google"]').onclick = () => (gOk() ? toast('Google: signed in') : googleSignIn(err => { if (err) toast(err); else { toast('Google: signed in'); this.paint(); } }));
     const b = document.getElementById('credmsg'); if (b) b.outerHTML = this.banner();
   },
   banner() {
     const m = [];
-    if (this.claude === 'missing') m.push('<b>Claude:</b> add your API key in <a href="#settings">Settings</a> to use voice commands and summaries.');
-    if (this.claude === 'bad') m.push(`<b>Claude:</b> ${esc(this.claudeMsg)} (<a href="#settings">Settings</a>)`);
+    if (this.ai === 'missing') m.push('<b>AI:</b> add your free Groq API key in <a href="#settings">Settings</a> to use voice commands and summaries.');
+    if (this.ai === 'bad') m.push(`<b>AI:</b> ${esc(this.aiMsg)} (<a href="#settings">Settings</a>)`);
     const g = this.google();
     if (g === 'missing') m.push('<b>Google:</b> set up the Client ID in <a href="#settings">Settings</a> for the OR schedule.');
     if (g === 'idle') m.push('<b>Google:</b> not signed in — tap the <b>G</b> icon next to the app name (needed for the OR schedule).');
@@ -771,7 +799,7 @@ function renderRecords() {
   document.getElementById('demo').onclick = () => { let c = S.cases.find(x => x.demo); if (!c) { c = demoCase(); S.cases.push(c); save(); } go('case/' + c.id + '/review'); };
 }
 
-// --- ward layout: edit by hand or by a spoken/typed sentence (Claude returns the whole new layout into the table; check, then Save) ---
+// --- ward layout: edit by hand or by a spoken/typed sentence (the AI returns the whole new layout into the table; check, then Save) ---
 const LAYOUT_SCHEMA = { type: 'object', properties: {
   hieu: { type: 'string' },
   rooms: { type: 'array', items: { type: 'object', properties: { no: { type: 'string' }, cu: { type: 'string' }, rows: { type: 'array', items: { type: 'integer' } } }, required: ['no', 'cu', 'rows'], additionalProperties: false } },
@@ -785,7 +813,7 @@ Hiểu các cách nói: "phòng 201 đến 205" = 201, 202, 203, 204, 205; "mỗ
 Phòng không được nhắc tới giữ nguyên số giường, số dãy và thứ tự tương đối. Không bịa phòng. "hieu" = một câu tiếng Việt tóm tắt thay đổi; chỗ nào không rõ thì nói ra ở đó và giữ nguyên phần đó.`;
 async function interpretLayout(rows, text) {
   const cur = JSON.stringify(rows.filter(r => r.no).map(r => ({ no: r.no, rows: rowsOf(r) })));
-  return (await claudeJSON({ system: LAYOUT_SYSTEM, content: `Sơ đồ hiện tại: ${cur}\nCâu lệnh của bác sĩ:\n${text}`, schema: LAYOUT_SCHEMA, effort: 'low', max_tokens: 4000 })).out;
+  return (await llmJSON({ name: 'ward_layout', system: LAYOUT_SYSTEM, content: `Sơ đồ hiện tại: ${cur}\nCâu lệnh của bác sĩ:\n${text}`, schema: LAYOUT_SCHEMA, effort: 'low', max_tokens: 4000 })).out;
 }
 const clampRow = x => Math.min(ROW_MAX, Math.max(1, parseInt(x, 10) || 1));
 function renderLayout() {
@@ -796,7 +824,7 @@ function renderLayout() {
         <b>Say or type the layout</b>
         <textarea id="laytxt" rows="3" placeholder="“Phòng 201 đến 205, mỗi phòng 6 giường chia 2 dãy” · “Phòng 203 chỉ có 4 giường một dãy” · “Bỏ phòng 204, đưa phòng 205 lên đầu”"></textarea>
         <div class="row">${SR ? '<button type="button" class="ghost" id="laymic">🎤 Speak</button>' : ''}<button type="button" class="grow" id="laygo">Understand →</button></div>
-        <p class="small muted" style="margin:0">Claude fills in the table below; check it, then tap Save. Rooms have a number only; each room has 1 or 2 rows of beds, numbered on from row 1.</p>
+        <p class="small muted" style="margin:0">The AI fills in the table below; check it, then tap Save. Rooms have a number only; each room has 1 or 2 rows of beds, numbered on from row 1.</p>
       </div>
       ${hieu ? `<div class="notice small"><b>Understood:</b> <span lang="vi">${esc(hieu)}</span></div>` : ''}
       <div class="card set"><div class="room-hd small muted"><span>Room</span><span>Row 1 beds</span><span>Row 2 beds</span></div><div class="rooms-ed">${rows.map((r, i) => `<div class="room-ed${r.chg ? ' chg' : ''}" data-i="${i}">
@@ -820,7 +848,7 @@ function renderLayout() {
     wireMic(document.getElementById('laymic'), $t);
     document.getElementById('laygo').onclick = async () => {
       const text = micText($t); if (!text) return toast('Say or type the layout first');
-      read(); const busy = busyBox('Claude is reading the layout…');
+      read(); const busy = busyBox('The AI is reading the layout…');
       try {
         const out = await interpretLayout(rows, text), used = new Set();
         rows = out.rooms.filter(x => String(x.no).trim()).map(x => {
@@ -866,13 +894,18 @@ Hãy tách câu lệnh thành các hành động (mảng "actions", đúng thứ
 - "clinical": thông tin chuyên môn đưa vào bệnh án (triệu chứng, vết loét ở vị trí…, nhiễm trùng…, kết quả cận lâm sàng, diễn biến, thủ thuật đã làm). text = câu bệnh án ngắn gọn, chuẩn thuật ngữ y khoa tiếng Việt; topic = chủ đề phù hợp nhất (benh_su, tien_su, kham, mach_mau, cls, cd, dieu_tri, ra_vien hoặc "").
 - "todo": việc cần làm (xét nghiệm, chụp, hội chẩn, thay băng, gọi người nhà…). Mỗi việc một action, text ngắn gọn bắt đầu bằng động từ.
 - "note": lưu ý cần nhớ nhưng không phải việc cần làm (dị ứng, nguy cơ té ngã, nhịn ăn, người nhà…).
-Quy tắc: dtd/bmv = "co" hoặc "khong" chỉ khi được nói tới, còn lại "". creatinin đổi ra µmol/L, chỉ ghi số. benh_nen_khac = các bệnh nền khác (ngoài đái tháo đường, bệnh mạch vành) cách nhau bằng dấu phẩy, vd "Tăng huyết áp, Suy tim". Một bệnh nền mới vừa là "update" (để gắn thẻ) — không cần thêm "clinical" trừ khi có chi tiết chuyên môn. Không bịa thông tin. Trường không dùng để "". "hieu" = một câu tiếng Việt tóm tắt bạn đã hiểu gì; nếu có phần không rõ thì nói ở đó.`;
+Quy tắc: dtd/bmv = "co" hoặc "khong" chỉ khi được nói tới, còn lại "". creatinin đổi ra µmol/L, chỉ ghi số. benh_nen_khac = các bệnh nền khác (ngoài đái tháo đường, bệnh mạch vành) cách nhau bằng dấu phẩy, vd "Tăng huyết áp, Suy tim". Một bệnh nền mới vừa là "update" (để gắn thẻ) — không cần thêm "clinical" trừ khi có chi tiết chuyên môn. Không bịa thông tin. Trường không dùng để "". Họ tên đã được app thay bằng [TÊN] (bệnh nhân đang nằm giường) và [TÊN MỚI] (bệnh nhân được nói tên trong câu lệnh; người khác là [TÊN 2], [TÊN 3]…): khi admit/replace mà câu lệnh có [TÊN MỚI] thì ten = "[TÊN MỚI]"; giữ nguyên các chỗ này, không đoán tên thật. "hieu" = một câu tiếng Việt tóm tắt bạn đã hiểu gì; nếu có phần không rõ thì nói ở đó.`;
 async function interpret(rid, b, text) {
   const r = roomById(rid), c = bedCase(rid, b), pt = c && patientOf(c);
-  const st = c ? `đang có bệnh nhân: ${pt.ten || '(chưa có tên)'}${pt.tuoi ? ', ' + pt.tuoi + ' tuổi' : ''}${pt.gioi ? ', ' + (pt.gioi === 'nu' ? 'nữ' : 'nam') : ''}${c.discharge ? ', đã ghi xuất viện' : ''}` : 'trống';
+  const st = c ? `đang có bệnh nhân: ${pt.ten ? NAME_NOW : '(chưa có tên)'}${pt.tuoi ? ', ' + pt.tuoi + ' tuổi' : ''}${pt.gioi ? ', ' + (pt.gioi === 'nu' ? 'nữ' : 'nam') : ''}${c.discharge ? ', đã ghi xuất viện' : ''}` : 'trống';
   const g = glossaryText();
-  const content = `Hôm nay: ${new Date().toLocaleDateString('vi-VN')}. Phòng ${r.no}, giường ${b}. Trạng thái giường: ${st}.\n${g ? `Từ điển cá nhân (cách đọc = cách viết):\n${g}\n` : ''}Câu lệnh của bác sĩ:\n${text}`;
-  return (await claudeJSON({ system: CMD_SYSTEM, content, schema: CMD_SCHEMA, effort: 'low', max_tokens: 4000 })).out;
+  const m = maskNames(text, [pt?.ten]);
+  const content = `Hôm nay: ${new Date().toLocaleDateString('vi-VN')}. Phòng ${r.no}, giường ${b}. Trạng thái giường: ${st}.\n${g ? `Từ điển cá nhân (cách đọc = cách viết):\n${g}\n` : ''}Câu lệnh của bác sĩ:\n${m.text}`;
+  const out = (await llmJSON({ name: 'bed_command', system: CMD_SYSTEM, content, schema: CMD_SCHEMA, effort: 'low', max_tokens: 3000 })).out;
+  const back = x => unmask(x, pt?.ten, m.found);
+  out.hieu = back(out.hieu);
+  out.actions.forEach(a => { a.ten = back(a.ten); a.text = back(a.text); a.benh_nen_khac = back(a.benh_nen_khac); });
+  return out;
 }
 function applyPatientFields(c, a, rid) {
   const b = patientOf(c), yn = v => (v === 'co' ? true : v === 'khong' ? false : undefined);
@@ -933,7 +966,7 @@ function renderBed(rid, b) {
         <b>Speak or type a command</b>
         <textarea id="cmdtxt" rows="3" placeholder="“Giường này có bệnh nhân mới, tên Nguyễn Văn A, 68 tuổi, đái tháo đường” · “Bệnh nhân xuất viện hôm nay” · “Loét gót chân phải 2 cm, nhiễm trùng” · “Hôm nay cần làm siêu âm Doppler”"></textarea>
         <div class="row">${SR ? '<button type="button" class="ghost" id="cmdmic">🎤 Speak</button>' : ''}<button type="button" class="grow" id="cmdgo">Understand →</button></div>
-        <p class="small muted" style="margin:0">Claude reads the command (including the name) and shows the changes for you to check before anything is saved.</p>
+        <p class="small muted" style="margin:0">The AI reads the command and shows the changes for you to check before anything is saved. Names are replaced by [TÊN] before sending and put back on this device.</p>
       </div>
       <div id="cmdprev"></div>`;
     document.getElementById('back').onclick = () => go('');
@@ -950,7 +983,7 @@ function renderBed(rid, b) {
     wireMic(document.getElementById('cmdmic'), $t);
     document.getElementById('cmdgo').onclick = async () => {
       const text = micText($t); if (!text) return toast('Say or type a command first');
-      const busy = busyBox('Claude is reading the command…');
+      const busy = busyBox('The AI is reading the command…');
       try { pending = await interpret(rid, b, text); pending.text = text; drawPreview(); }
       catch (e) { toast(apiError(e)); } finally { busy.remove(); }
     };
@@ -1054,10 +1087,10 @@ function paneRecord(c, $p) {
 async function runOrganize(c) {
   if (!c.segs.some(s => s.text.trim())) return toast('No segment has any text yet.');
   const risks = idRisks(c);
-  if (risks.length && !confirm(`Possible identifying information (${risks.join('; ')}).\nClaude will replace it with [ẩn], but the text is still sent. Continue?`)) return;
+  if (risks.length && !confirm(`Possible identifying information (${risks.join('; ')}).\nNames are masked on this device; the AI is told to replace other identifiers with [ẩn], but the text is still sent. Continue?`)) return;
   const busy = document.createElement('div');
   busy.className = 'busy';
-  busy.innerHTML = `<div><div class="spin"></div><p>Claude is organising the case…<br>usually 15–60 seconds</p></div>`;
+  busy.innerHTML = `<div><div class="spin"></div><p>The AI is organising the case…<br>usually 5–30 seconds</p></div>`;
   document.body.append(busy);
   try {
     const { out, usage } = await organize(c);
@@ -1166,7 +1199,7 @@ function paneReview(c, $p) {
       </div>`;
     }).join('')}</div>
     <div class="row"><button type="button" id="reorg" class="grow">${newSegs > 0 ? `Organise ${newSegs} new segment${newSegs > 1 ? 's' : ''}` : 'Re-organise'}</button><button type="button" id="toexp" class="grow">View export →</button></div>
-    ${m.usage ? `<p class="cost">${esc(m.usage.model)} · ${m.usage.in.toLocaleString('en-US')} + ${m.usage.out.toLocaleString('en-US')} tokens · ≈ ${Math.round(m.usage.usd * USD_VND).toLocaleString('en-US')} VND</p>` : ''}`;
+    ${m.usage ? `<p class="cost">${esc(m.usage.model)} · ${m.usage.in.toLocaleString('en-US')} + ${m.usage.out.toLocaleString('en-US')} tokens</p>` : ''}`;
   $p.querySelectorAll('.field').forEach(f => {
     const k = f.dataset.k, t = f.querySelector('textarea'), mic = f.querySelector('.mic'), pb = f.querySelector('.padbtn');
     autosize(t);
@@ -1198,7 +1231,7 @@ function paneReview(c, $p) {
     };
   });
   $p.querySelector('#reorg').onclick = () => {
-    if (!newSegs && !confirm('Re-organise everything? Claude keeps your edits and only adds to them.')) return;
+    if (!newSegs && !confirm('Re-organise everything? The AI keeps your edits and only adds to them.')) return;
     runOrganize(c);
   };
   $p.querySelector('#toexp').onclick = () => go(`case/${c.id}/export`);
@@ -1255,18 +1288,18 @@ function renderSettings() {
   document.querySelector('.dock')?.remove();
   $app.innerHTML = `${appTabs('settings')}
     <div class="set card">
-      <label>Claude API key
-        <div class="row"><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" class="grow" value="${esc(C.key)}"><button type="button" id="show" class="ghost">Show</button></div>
-        <small>Create one at platform.claude.com › API keys. The key is stored only in this device's browser and is used to call Claude when you tap “Organise”. Set a spend limit on the key. Do not use it on a shared device.</small>
+      <label>Groq API key (free)
+        <div class="row"><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_…" class="grow" value="${esc(C.groqKey)}"><button type="button" id="show" class="ghost">Show</button></div>
+        <small>Create a free key at console.groq.com › API Keys. It is stored only in this device's browser. In the Groq console, turn on <b>Zero Data Retention</b> (Settings › Data Controls). Patient names are masked on this device before sending. Do not use the key on a shared device.</small>
       </label>
       <div class="row"><button type="button" id="test">Test key</button><span id="testres" class="small muted"></span></div>
       <label>Model
         <select id="model">${MODELS.map(([id, l]) => `<option value="${id}"${id === C.model ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>
-        <small>Estimate per case (5,000 tokens in, 2,000 out): Opus ≈ 1,500 VND, Sonnet ≈ 800 VND, Haiku ≈ 40 VND.</small>
+        <small>Free tier: about 1,000 requests and 200,000 tokens per day, 8,000 tokens per minute; one case summary uses roughly 4,000–8,000 tokens.</small>
       </label>
       <label>Personal glossary
         <textarea id="gloss" rows="7" spellcheck="false">${esc(C.glossary)}</textarea>
-        <small>One per line: “as heard = standard spelling”. Claude uses it to normalise terms; add words the recogniser often mishears.</small>
+        <small>One per line: “as heard = standard spelling”. The AI uses it to normalise terms; add words the recogniser often mishears.</small>
       </label>
       <label>Auto-delete cases after (days)
         <input id="keep" type="number" min="0" max="365" step="1" value="${C.keepDays}">
@@ -1303,7 +1336,7 @@ function renderSettings() {
   wireTabs();
   const $k = document.getElementById('key');
   document.getElementById('show').onclick = e => { $k.type = $k.type === 'password' ? 'text' : 'password'; e.target.textContent = $k.type === 'password' ? 'Show' : 'Hide'; };
-  const collect = () => { C.key = $k.value.trim(); C.model = document.getElementById('model').value; C.glossary = document.getElementById('gloss').value; C.keepDays = Math.max(0, parseInt(document.getElementById('keep').value, 10) || 0); saveCfg(); };
+  const collect = () => { C.groqKey = $k.value.trim(); C.model = document.getElementById('model').value; C.glossary = document.getElementById('gloss').value; C.keepDays = Math.max(0, parseInt(document.getElementById('keep').value, 10) || 0); saveCfg(); };
   document.getElementById('saveset').onclick = () => { collect(); toast('Settings saved'); Cred.check(); };
   document.getElementById('saveor').onclick = () => {
     C.gClientId = document.getElementById('gcid').value.trim(); C.gCalendarId = document.getElementById('gcal').value.trim() || 'primary';
@@ -1312,7 +1345,7 @@ function renderSettings() {
   document.getElementById('test').onclick = async () => {
     collect();
     const $r = document.getElementById('testres'); $r.textContent = 'Testing…';
-    try { const cl = await claude(); const m = await cl.models.retrieve(C.model); $r.textContent = '✓ Key works: ' + (m.display_name || m.id); }
+    try { $r.textContent = '✓ Key works: ' + (await checkGroqKey()); }
     catch (e) { $r.textContent = '✗ ' + apiError(e); }
   };
   document.getElementById('wipe').onclick = () => {

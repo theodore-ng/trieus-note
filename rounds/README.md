@@ -49,6 +49,7 @@ Người bệnh (ẩn danh) · Ngày vào viện · Lý do vào viện · Bệnh
 - Khóa Groq dùng chung với Vascular Flow (cùng origin): đọc/ghi localStorage `groq_api_key` (`SHARED_GROQ`) — Rounds chưa có khóa thì lấy từ đó; Save trong Settings ghi lại.
 - Giọng nói (3.9.0): `Dict` có hai cách — Groq Whisper (`C.stt = 'whisper'`, mặc định khi có khóa: MediaRecorder → `transcribe()` POST `/audio/transcriptions`, `whisper-large-v3`, `language: vi`, `prompt` = `WHISPER_PROMPT` + vế phải của từ điển cá nhân) hoặc Web Speech của iPhone. `Dict.stop()` trả Promise chữ cuối; nơi gọi đặt ô = phần có sẵn (`dataset.base`) + chữ cuối (`joinText`), không nối thêm. Kiểm thử: `window.__TTBA_STT_MOCK__(blob)`; Edge headless treo `getUserMedia` khi dùng `--virtual-time-budget` nên phải giả lập `getUserMedia` / `MediaRecorder` trong trang.
 - Bệnh nền tiếng Anh (3.9.0): `TERMS_EN` (regex tiếng Việt → thuật ngữ problem list), `enTerm`/`enTerms` khi lưu; `englishTags()` lúc khởi động đổi dữ liệu cũ, từ lạ gửi AI một lần (`trieusnote_ttba_terms`). Chạm giữ dòng giường → `quickEdit()` (họ tên, tuổi, giới).
+- Kiểm thử phải kiểm tra **schema strict của Groq** trong hàm giả (mọi `properties` có trong `required`, `additionalProperties: false`, đệ quy) — 3.9.2 lỗi vì thiếu `dx_en` trong `required`, Groq từ chối và app lặng lẽ quay về tiếng Việt.
 - Kiểm thử: `window.__TTBA_MOCK__(body)` thay lời gọi Groq bằng hàm giả, nhận body yêu cầu và trả về dạng `{choices: [{message: {content}}], usage}` (không gửi dữ liệu).
 
 ## Điểm cần lưu ý

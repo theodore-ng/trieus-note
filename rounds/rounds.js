@@ -79,6 +79,9 @@ const C = Object.assign({ groqKey: '', model: MODELS[0][0], glossary: DEFAULT_GL
 // OAuth Client ID (Web application, origin https://theodore-ng.github.io) — not a secret; used when a device has none set
 // 3.6.0: Claude was replaced by Groq — forget the old Claude key and model on this device
 if ('key' in C || !MODELS.some(m => m[0] === C.model)) { delete C.key; C.model = MODELS[0][0]; saveCfg(); }
+// Groq key shared with the Vascular Flow app (vascular-patient-manage, same origin theodore-ng.github.io): its localStorage key 'groq_api_key'
+const SHARED_GROQ = 'groq_api_key';
+if (!C.groqKey) { try { const k = (localStorage.getItem(SHARED_GROQ) || '').trim(); if (k) { C.groqKey = k; saveCfg(); } } catch {} }
 const DEFAULT_GCID = '170903685009-9c8ajtomrp6j4ac3tdb4vuc4qe48sfmt.apps.googleusercontent.com';
 if (!C.gClientId) C.gClientId = DEFAULT_GCID;
 S.gone ||= [];
@@ -1290,7 +1293,7 @@ function renderSettings() {
     <div class="set card">
       <label>Groq API key (free)
         <div class="row"><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_…" class="grow" value="${esc(C.groqKey)}"><button type="button" id="show" class="ghost">Show</button></div>
-        <small>Create a free key at console.groq.com › API Keys. It is stored only in this device's browser. In the Groq console, turn on <b>Zero Data Retention</b> (Settings › Data Controls). Patient names are masked on this device before sending. Do not use the key on a shared device.</small>
+        <small>Create a free key at console.groq.com › API Keys. It is stored only in this device's browser. In the Groq console, turn on <b>Zero Data Retention</b> (Settings › Data Controls). Patient names are masked on this device before sending. The key is shared with the Vascular Flow app on this device (either app can set it). Do not use the key on a shared device.</small>
       </label>
       <div class="row"><button type="button" id="test">Test key</button><span id="testres" class="small muted"></span></div>
       <label>Model
@@ -1336,7 +1339,7 @@ function renderSettings() {
   wireTabs();
   const $k = document.getElementById('key');
   document.getElementById('show').onclick = e => { $k.type = $k.type === 'password' ? 'text' : 'password'; e.target.textContent = $k.type === 'password' ? 'Show' : 'Hide'; };
-  const collect = () => { C.groqKey = $k.value.trim(); C.model = document.getElementById('model').value; C.glossary = document.getElementById('gloss').value; C.keepDays = Math.max(0, parseInt(document.getElementById('keep').value, 10) || 0); saveCfg(); };
+  const collect = () => { C.groqKey = $k.value.trim(); try { if (C.groqKey) localStorage.setItem(SHARED_GROQ, C.groqKey); } catch {} C.model = document.getElementById('model').value; C.glossary = document.getElementById('gloss').value; C.keepDays = Math.max(0, parseInt(document.getElementById('keep').value, 10) || 0); saveCfg(); };
   document.getElementById('saveset').onclick = () => { collect(); toast('Settings saved'); Cred.check(); };
   document.getElementById('saveor').onclick = () => {
     C.gClientId = document.getElementById('gcid').value.trim(); C.gCalendarId = document.getElementById('gcal').value.trim() || 'primary';

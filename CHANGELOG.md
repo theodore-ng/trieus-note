@@ -2,6 +2,10 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.6.1 – 30/11/2026
+
+- Rounds dùng chung khóa Groq với app Vascular Flow (`vascular-patient-manage`, cùng tên miền theodore-ng.github.io): Rounds chưa có khóa thì tự lấy khóa đã nhập trong Vascular Flow trên cùng trình duyệt; lưu khóa trong Rounds cũng cập nhật cho Vascular Flow.
+
 ## 3.6.0 – 30/11/2026
 
 - Rounds: **thay Claude bằng Groq (miễn phí)**, theo cách repo `vascular-patient-manage` đang dùng.

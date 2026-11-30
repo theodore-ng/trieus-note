@@ -2,6 +2,23 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.3.0 – 30/11/2026
+
+- Case Summary thành **quản lý bệnh nhân theo phòng / giường**:
+  - **Phòng:** nhập số phòng, tên phòng, số giường (**Edit rooms**). Danh sách phòng đồng bộ qua Supabase cùng các ca.
+  - **Màn chính:** mỗi phòng là một khối thu gọn, bên trong là lưới giường. Giường trống ghi "Empty". Giường có bệnh nhân hiện họ tên, tuổi/giới, các thẻ (Xuất viện, phân độ PAD, ĐTĐ, BMV đã can thiệp, bệnh nền khác, suy thận), việc cần làm và lưu ý.
+  - **Trang giường:** nói hoặc gõ lệnh tự nhiên, Claude hiểu thành các thay đổi:
+    - bệnh nhân mới;
+    - đổi bệnh nhân (bệnh nhân cũ vào lưu trữ);
+    - xuất viện (gắn thẻ);
+    - bổ sung bệnh nền / thông tin hành chính;
+    - thông tin chuyên môn đưa vào bệnh án;
+    - việc cần làm, lưu ý.
+  - Mọi thay đổi hiện để xem và sửa trước khi bấm **Apply**. Lệnh ở giường gửi cả họ tên cho Claude (người dùng chọn); bản tóm tắt bệnh án vẫn không gửi họ tên.
+  - Ngay trên trang giường còn có: đánh dấu xong việc cần làm, xóa lưu ý, Xuất viện / hoàn tác, Lưu trữ, mở bệnh án đầy đủ.
+  - **Lưu trữ:** bệnh nhân đã thay hoặc đã cho ra khỏi giường. Bệnh nhân đang nằm giường không bị tự xóa sau N ngày.
+- **Biểu tượng trạng thái Claude / Google** ở đầu trang: xanh ✓ khi đang hoạt động, vàng/đỏ kèm thông báo cần bổ sung gì. Chạm biểu tượng Google để đăng nhập; đăng nhập được giữ trong 1 giờ.
+
 ## 3.2.1 – 28/11/2026
 
 - Case Summary: gắn sẵn Google OAuth Client ID cho nút Update OR schedule. Mọi máy dùng được ngay, không cần dán Client ID ở Settings; vẫn đổi được trong Settings nếu cần.

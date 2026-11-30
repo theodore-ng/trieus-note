@@ -174,3 +174,50 @@ details.bn > summary::-webkit-details-marker { display: none; }
 .orlist li.created { border-color: #9cc39a; background: #eef5ec; }
 .orlist li.error { border-color: var(--warnline); background: var(--warnbg); }
 .orlist small { color: var(--muted); }
+
+/* trạng thái tài khoản */
+.hright { display: flex; align-items: center; gap: 6px; }
+.creds { display: flex; gap: 4px; }
+.cred { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 8px; border-radius: 99px; font-size: 12.5px; font-weight: 600; background: var(--card); color: var(--muted); border: 1px solid var(--line); }
+.cred i { font-style: normal; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; font-size: 11px; color: #fff; background: #b9ad97; }
+.cred.ok i { background: #3f8a4a; } .cred.ok { color: #2f6b38; border-color: #9cc39a; }
+.cred.missing i, .cred.warn i { background: #c79a2e; }
+.cred.bad i { background: var(--down); } .cred.bad { color: var(--down); }
+/* khoa phòng */
+details.room { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 0; }
+details.room > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; font-size: 15.5px; }
+details.room > summary::-webkit-details-marker { display: none; }
+details.room > summary::before { content: '▸'; color: var(--muted); margin-right: 2px; transition: transform .15s; }
+details.room[open] > summary::before { transform: rotate(90deg); }
+details.room > summary > span:first-child { flex: 1; }
+.occ { font-size: 12.5px; font-weight: 600; color: var(--muted); background: #ece4d3; border-radius: 99px; padding: 2px 9px; }
+details.room > .beds, details.room > .cases { padding: 0 10px 10px; }
+.beds { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.bed { display: grid; gap: 3px; align-content: start; text-align: left; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; min-height: 84px; font-weight: 400; font-size: 14px; }
+.bed b { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.bed small { color: var(--muted); font-size: 12.5px; }
+.bed .bno { font-size: 11.5px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .03em; }
+.bed.free { border-style: dashed; background: transparent; color: var(--muted); }
+.bed.dc { border-color: #9cc39a; }
+.bed .tags { margin-top: 2px; }
+.btodo, .bnote { margin: 2px 0 0; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.4; }
+.bnote { color: #6b3d12; }
+.tag.dc { background: #e0ebdc; color: #2f6b38; }
+.tag.oth { background: #ece4d3; color: var(--ink); font-weight: 500; }
+.room-ed { display: grid; grid-template-columns: 70px minmax(0, 1fr) 64px 36px; gap: 6px; align-items: end; padding-bottom: 8px; border-bottom: 1px dashed var(--line); margin-bottom: 8px; }
+.room-ed .del { height: 40px; padding: 0; }
+/* trang giường */
+.bedpt { display: grid; gap: 8px; padding: 12px; }
+.dcline { margin: 0; font-size: 14px; color: #2f6b38; font-weight: 600; }
+.todos { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.todos li { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; font-size: 14.5px; padding: 4px 0; border-bottom: 1px solid #ece4d3; }
+.todos li label { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; }
+.todos li input { width: 18px; height: 18px; margin-top: 2px; flex: none; accent-color: var(--accent); }
+.todos li.done label { color: var(--muted); text-decoration: line-through; }
+.cmd { display: grid; gap: 8px; padding: 12px; }
+#cmdmic.on { background: var(--down); color: #fff; border-color: var(--down); }
+.cmdprev { display: grid; gap: 10px; padding: 12px; border-color: var(--accent); }
+.act { display: grid; gap: 8px; border-top: 1px dashed var(--line); padding-top: 8px; }
+.act-h { display: flex; gap: 8px; align-items: center; font-size: 14.5px; }
+.act-h input { width: 18px; height: 18px; accent-color: var(--accent); }
+.act textarea { min-height: 48px; }

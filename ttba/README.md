@@ -8,6 +8,14 @@ Mục `ttba/` của [Trieu's Note](../README.md). Giao diện tiếng Anh từ 3
 
 Bác sĩ đọc thông tin ca bệnh thành từng đoạn (không cần theo thứ tự bệnh án), Claude chuẩn hóa thuật ngữ và xếp vào mẫu tóm tắt bệnh án; bác sĩ duyệt, bổ sung rồi xuất.
 
+## Quản lý phòng / giường (từ 3.3.0)
+
+- **Edit rooms**: số phòng, tên, số giường (`S.ward.rooms = [{id, no, name, beds}]`, đồng bộ Supabase bằng dòng `__ward` trong `ttba_cases`).
+- Màn chính: mỗi phòng là `details` thu gọn (trạng thái mở nhớ ở `trieusnote_ttba_open`), lưới giường; ca gắn giường bằng `c.loc = {room, bed}`; `c.todos`, `c.notes`, `c.discharge = {at, note}`, `c.archived` (+ `c.lastLoc`); `bn.khac` = bệnh nền khác (thẻ).
+- Trang giường `#g/<room>/<bed>`: lệnh tự nhiên (giọng nói/gõ) → `interpret()` gọi Claude với `CMD_SCHEMA` (admit, replace, discharge, update, clinical, todo, note; effort low) → xem trước, sửa → `applyActions()`. **Lệnh giường gửi cả họ tên cho Claude** (người dùng chọn 30/11/2026); bản tóm tắt (`buildPrompt`) vẫn không gửi họ tên.
+- Ca đang nằm giường không bị tự xóa sau N ngày; chỉ ca đã lưu trữ hoặc không có giường.
+- Biểu tượng Claude / Google ở header (`Cred`): Claude kiểm tra khóa bằng `models.retrieve` (nhớ trong sessionStorage theo khóa + model); Google xanh khi có token còn hạn (sessionStorage `ttba_gtok`).
+
 ## Cách dùng
 
 0. **Xem ca mẫu** (ở danh sách ca): mở một ca bệnh nhân giả đã sắp xếp sẵn để xem giao diện, không cần khóa API.

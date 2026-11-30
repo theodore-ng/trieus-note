@@ -77,17 +77,19 @@ const C = Object.assign({ key: '', model: MODELS[0][0], glossary: DEFAULT_GLOSSA
 // OAuth Client ID (loại Web application, origin https://theodore-ng.github.io) — không phải bí mật; máy nào chưa nhập thì dùng mặc định này
 const DEFAULT_GCID = '170903685009-9c8ajtomrp6j4ac3tdb4vuc4qe48sfmt.apps.googleusercontent.com';
 if (!C.gClientId) C.gClientId = DEFAULT_GCID;
-S.gone ||= []; // mã ca đã xóa trên máy này nhưng chưa xóa được trên Supabase (mất mạng)
+S.gone ||= [];
+S.ward ||= { rooms: [], updated: 0 }; // phòng của khoa: [{id, no, name, beds}] // mã ca đã xóa trên máy này nhưng chưa xóa được trên Supabase (mất mạng)
 // tự xóa ca cũ
 const expired = () => {
   if (!(C.keepDays > 0)) return;
   const lim = Date.now() - C.keepDays * 864e5;
-  S.cases.filter(c => c.updated < lim).forEach(c => forget(c.id));
+  S.cases.filter(c => c.updated < lim && (c.archived || !c.loc)).forEach(c => forget(c.id)); // BN đang nằm giường không tự xóa
 };
 
 /* ---------- đồng bộ Supabase (bảng ttba_cases: id, user_id, data jsonb, updated_at) ----------
    Mỗi ca một dòng, data = cả ca. Ca mới nhất (updated) thắng. Ca đã từng đồng bộ (_s) mà trên Supabase không còn
    = đã xóa ở máy khác → xóa ở máy này. Ca mẫu (demo) không đồng bộ. */
+const WARD_ID = '__ward'; // dòng đặc biệt trong ttba_cases giữ danh sách phòng
 const Sync = {
   sb: typeof TN !== 'undefined' ? TN.sb : null, user: null, state: 'off', err: '', snap: {}, timer: 0, busy: null,
   body: c => { const { _s, ...rest } = c; return JSON.stringify(rest); },
@@ -105,7 +107,12 @@ const Sync = {
       try {
         const { data, error } = await this.sb.from('ttba_cases').select('id, data');
         if (error) throw error;
-        const remote = new Map(data.map(r => [r.id, r.data]));
+        const wr = data.find(r => r.id === WARD_ID);
+        if (wr) {
+          if ((wr.data?.updated || 0) > (S.ward.updated || 0)) S.ward = wr.data;
+          if ((wr.data?.updated || 0) === (S.ward.updated || 0)) this.snap[WARD_ID] = JSON.stringify(S.ward);
+        }
+        const remote = new Map(data.filter(r => r.id !== WARD_ID).map(r => [r.id, r.data]));
         const local = new Map(S.cases.map(c => [c.id, c]));
         const out = [];
         for (const c of S.cases) {
@@ -142,6 +149,11 @@ const Sync = {
         const { error } = await this.sb.from('ttba_cases').upsert(rows);
         if (error) throw error;
         dirty.forEach(c => { c._s = 1; this.snap[c.id] = this.body(c); });
+      }
+      if (S.ward.updated && this.snap[WARD_ID] !== JSON.stringify(S.ward)) {
+        const { error } = await this.sb.from('ttba_cases').upsert([{ id: WARD_ID, user_id: this.user.id, data: S.ward, updated_at: new Date(S.ward.updated).toISOString() }]);
+        if (error) throw error;
+        this.snap[WARD_ID] = JSON.stringify(S.ward);
       }
       this.state = 'on'; this.err = '';
     } catch (e) { this.state = 'err'; this.err = e.message || String(e); }
@@ -239,16 +251,17 @@ function buildPrompt(c) {
   const cur = c.form ? JSON.stringify(Object.fromEntries(FKEYS.map(k => [k, c.form[k] || ''])), null, 1) : '';
   const b = bnOf(c), e = egfr(b);
   const info = [b.gioi && (b.gioi === 'nu' ? 'nữ' : 'nam'), b.tuoi && b.tuoi + ' tuổi', b.phong && 'phòng ' + b.phong, b.can_nang && b.can_nang + ' kg',
-    b.dtd && 'đái tháo đường', b.bmv && 'bệnh mạch vành mạn đã can thiệp', b.creat && `creatinin ${b.creat} µmol/L`, e != null && `eGFR ${Math.round(e)} (${ckdG(e)})`].filter(Boolean).join(', ');
+    b.dtd && 'đái tháo đường', b.bmv && 'bệnh mạch vành mạn đã can thiệp', b.creat && `creatinin ${b.creat} µmol/L`, b.khac?.length && 'bệnh nền khác: ' + b.khac.join(', '), e != null && `eGFR ${Math.round(e)} (${ckdG(e)})`].filter(Boolean).join(', ');
   return (info ? `Thông tin bác sĩ đã nhập (không gồm họ tên): ${info}\n\n` : '') + (g ? `Từ điển cá nhân của bác sĩ (cách đọc = cách viết):\n${g}\n\n` : '')
     + (cur ? `Bản hiện tại (bác sĩ đã duyệt/sửa, giữ nguyên và bổ sung):\n${cur}\n\n` : '')
     + `Các đoạn bác sĩ đọc:\n${segs}`;
 }
-async function organize(c) {
+/** Gọi Claude, đầu ra JSON theo schema. */
+async function claudeJSON({ system, content, schema, effort = 'medium', max_tokens = 16000 }) {
   const params = {
-    model: C.model, max_tokens: 16000, system: SYSTEM,
-    messages: [{ role: 'user', content: buildPrompt(c) }],
-    output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
+    model: C.model, max_tokens, system,
+    messages: [{ role: 'user', content }],
+    output_config: { effort, format: { type: 'json_schema', schema } },
   };
   let res;
   if (window.__TTBA_MOCK__) res = await window.__TTBA_MOCK__(params); // chỉ dùng khi kiểm thử
@@ -267,6 +280,7 @@ async function organize(c) {
   const usd = ((u.input_tokens || 0) * m[2] + (u.output_tokens || 0) * m[3]) / 1e6;
   return { out, usage: { in: u.input_tokens || 0, out: u.output_tokens || 0, usd, model: res.model || C.model } };
 }
+const organize = c => claudeJSON({ system: SYSTEM, content: buildPrompt(c), schema: SCHEMA });
 function apiError(e) {
   const st = e?.status;
   if (e?.code === 'nokey') return e.message;
@@ -293,15 +307,18 @@ function idRisks(c) {
 
 // ---------- định tuyến ----------
 // vẽ lại sau khi đồng bộ, trừ khi đang ghi âm hay đang gõ
-function quietRoute() { if (!Dict.active && !document.activeElement?.matches('textarea, input, select') && !document.querySelector('.busy')) route(); }
+function quietRoute() { if (!Dict.active && !document.querySelector('#cmdprev .cmdprev') && !document.activeElement?.matches('textarea, input, select') && !document.querySelector('.busy')) route(); }
 function route() {
   if (Dict.active) Dict.stop(true);
   document.querySelector('.dock')?.remove();
   const h = location.hash.slice(1);
   if (h === 'cai-dat') return renderSettings();
+  if (h === 'phong') return renderRooms();
+  const g = h.match(/^g\/([^/]+)\/(\d+)$/);
+  if (g && roomById(g[1])) return renderBed(g[1], +g[2]);
   const m = h.match(/^c\/([^/]+)(?:\/(ghi|duyet|hep|xuat))?$/);
   if (m && caseById(m[1])) return renderCase(caseById(m[1]), m[2] || (caseById(m[1]).form ? 'duyet' : 'ghi'));
-  renderList();
+  renderWard();
 }
 window.addEventListener('hashchange', route);
 const go = h => { if (location.hash === '#' + h) route(); else location.hash = h; };
@@ -366,13 +383,15 @@ function egfr(b) {
 }
 const ckdG = e => (e >= 90 ? 'G1' : e >= 60 ? 'G2' : e >= 45 ? 'G3a' : e >= 30 ? 'G3b' : e >= 15 ? 'G4' : 'G5');
 const caseName = c => bnOf(c).ten.trim() || c.label || 'Unnamed case';
-function caseSub(c) { const b = bnOf(c); return [b.tuoi && `${b.tuoi} y`, b.phong && `Room ${b.phong}`].filter(Boolean).join(' · '); }
+function caseSub(c) { const b = bnOf(c); return [b.tuoi && `${b.tuoi} y`, c.loc ? `Room ${roomById(c.loc.room)?.no || b.phong} · Bed ${c.loc.bed}` : b.phong && `Room ${b.phong}`, c.archived && `archived ${dmy(c.archived)}`].filter(Boolean).join(' · '); }
 /** Thẻ hiện ở danh sách: phân độ PAD + bệnh nền ảnh hưởng điều trị. */
 function caseTags(c) {
   const b = bnOf(c), t = [];
+  if (c.discharge) t.push(['dc', 'Discharged ' + dmy(c.discharge.at)]);
   if (c.pad?.sym && typeof PAD !== 'undefined') t.push(['pad', padCalc({ ...PAD_DEF, ...c.pad }).short]);
   if (b.dtd) t.push(['dtd', 'Diabetes']);
   if (b.bmv) t.push(['bmv', 'CAD s/p PCI/CABG']);
+  for (const k of b.khac || []) t.push(['oth', k]);
   const e = egfr(b);
   if (e != null && e < 60) t.push(['ckd', `CKD ${ckdG(e)} · eGFR ${Math.round(e)}`]);
   return t;
@@ -390,6 +409,7 @@ function bnBlock(c) {
         ${tx('phong', 'Room', '12')}${tx('can_nang', 'Weight (kg)', '60', 'number', 'inputmode="decimal" min="0" step="0.1"')}</div>
       <div class="bn-chk"><label><input type="checkbox" name="dtd"${b.dtd ? ' checked' : ''}> Diabetes mellitus</label>
         <label><input type="checkbox" name="bmv"${b.bmv ? ' checked' : ''}> Chronic coronary artery disease, revascularised (PCI / CABG)</label></div>
+      <label class="bn-f">Other comorbidities<input name="khac" value="${esc((b.khac || []).join(', '))}" placeholder="e.g. Hypertension, Heart failure"></label>
       <div class="bn-row">${tx('creat', 'Creatinine (µmol/L)', '90', 'number', 'inputmode="decimal" min="0" step="1"')}
         <p class="bn-egfr">${e != null ? `eGFR <b>${Math.round(e)}</b> mL/min/1.73 m² · <b>${ckdG(e)}</b>` : 'eGFR: enter creatinine, age, sex'}</p></div>
       <p class="small muted" style="margin:0">eGFR by CKD-EPI 2021; the "CKD" tag shows when eGFR &lt; 60 (G3a–G5). Comorbidities and creatinine are filled in automatically when Claude organises the case (if dictated); you can edit them.</p>
@@ -402,6 +422,7 @@ function wireBn(c, root) {
     const fd = new FormData(fm), b = bnOf(c);
     for (const k of ['ten', 'tuoi', 'gioi', 'phong', 'can_nang', 'creat']) b[k] = String(fd.get(k) ?? '').trim();
     b.dtd = fd.has('dtd'); b.bmv = fd.has('bmv');
+    b.khac = String(fd.get('khac') || '').split(/[,;]/).map(x => x.trim()).filter(Boolean);
     c.bn = b;
     const e = egfr(b);
     root.querySelector('.bn-egfr').innerHTML = e != null ? `eGFR <b>${Math.round(e)}</b> mL/min/1.73 m² · <b>${ckdG(e)}</b>` : 'eGFR: enter creatinine, age, sex';
@@ -521,23 +542,69 @@ function paneHeparin(c, $p) {
 const GIS_URL = 'https://accounts.google.com/gsi/client', XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 const OR_SCOPE = 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events';
 const loadScript = src => new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)?.dataset.ok) return ok(); const el = document.createElement('script'); el.src = src; el.onload = () => { el.dataset.ok = 1; ok(); }; el.onerror = () => no(new Error('Could not load ' + src)); document.head.append(el); });
+// token Google giữ trong sessionStorage (hết hạn sau 1 giờ) để biểu tượng Google vẫn xanh khi tải lại trang
 const Gtok = { token: '', exp: 0, client: null, cid: '' };
+try { Object.assign(Gtok, JSON.parse(sessionStorage.getItem('ttba_gtok')) || {}); } catch {}
+const gOk = () => !!Gtok.token && Date.now() < Gtok.exp;
 function orPreload() { if (C.gClientId && !window.google?.accounts) loadScript(GIS_URL).catch(() => {}); }
-function orButton() {
-  const out = document.getElementById('orres');
+/** Mở cửa sổ đăng nhập Google (phải gọi trong lúc bấm). done(err) — err = chuỗi lỗi hoặc null. */
+function googleSignIn(done) {
   if (!C.gClientId) { toast('Set up Google in Settings first'); return go('cai-dat'); }
-  if (!window.google?.accounts?.oauth2) { out.innerHTML = '<p class="small muted">Loading Google sign-in… tap again in a moment.</p>'; orPreload(); return; }
-  if (Gtok.token && Date.now() < Gtok.exp) return orRun(out);
+  if (!window.google?.accounts?.oauth2) { orPreload(); return done('Loading Google sign-in… tap again in a moment.'); }
+  if (gOk()) return done(null);
   if (!Gtok.client || Gtok.cid !== C.gClientId) {
     Gtok.cid = C.gClientId;
     Gtok.client = google.accounts.oauth2.initTokenClient({ client_id: C.gClientId, scope: OR_SCOPE, callback: r => {
-      if (r.error) { out.innerHTML = `<p class="flag">Google sign-in failed: ${esc(r.error_description || r.error)}</p>`; return; }
-      if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...OR_SCOPE.split(' '))) { out.innerHTML = '<p class="flag">Both Gmail and Calendar access are needed. Tap again and allow both.</p>'; return; }
-      Gtok.token = r.access_token; Gtok.exp = Date.now() + (r.expires_in - 60) * 1000; orRun(out);
-    }, error_callback: e => { out.innerHTML = `<p class="flag">Google sign-in was closed or blocked (${esc(e.type || 'error')}).</p>`; } });
+      if (r.error) return Gtok.cb(`Google sign-in failed: ${r.error_description || r.error}`);
+      if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...OR_SCOPE.split(' '))) return Gtok.cb('Both Gmail and Calendar access are needed. Tap again and allow both.');
+      Gtok.token = r.access_token; Gtok.exp = Date.now() + (r.expires_in - 60) * 1000;
+      try { sessionStorage.setItem('ttba_gtok', JSON.stringify({ token: Gtok.token, exp: Gtok.exp })); } catch {}
+      Cred.paint(); Gtok.cb(null);
+    }, error_callback: e => Gtok.cb(`Google sign-in was closed or blocked (${e.type || 'error'}).`) });
   }
+  Gtok.cb = done;
   Gtok.client.requestAccessToken({ prompt: '' });
 }
+function orButton() {
+  const out = document.getElementById('orres');
+  googleSignIn(err => (err ? (out.innerHTML = `<p class="flag">${esc(err)}</p>`) : orRun(out)));
+}
+
+// ---------- trạng thái tài khoản (biểu tượng ở header) ----------
+const Cred = {
+  claude: 'missing', claudeMsg: '',
+  async check() {
+    if (!C.key) { this.claude = 'missing'; return this.paint(); }
+    const fp = C.key.slice(-8) + C.key.length + C.model;
+    try { if (sessionStorage.getItem('ttba_ck') === fp) { this.claude = 'ok'; return this.paint(); } } catch {}
+    this.claude = 'checking'; this.paint();
+    try {
+      if (!window.__TTBA_MOCK__) { const cl = await claude(); await cl.models.retrieve(C.model); }
+      this.claude = 'ok'; try { sessionStorage.setItem('ttba_ck', fp); } catch {}
+    } catch (e) { this.claude = 'bad'; this.claudeMsg = apiError(e); }
+    this.paint();
+  },
+  google() { return !C.gClientId ? 'missing' : gOk() ? 'ok' : 'idle'; },
+  paint() {
+    const el = document.getElementById('creds'); if (!el) return;
+    const ic = (k, label, st, tip) => `<button type="button" class="cred ${st}" data-k="${k}" title="${esc(tip)}" aria-label="${esc(label + ': ' + tip)}"><i>${{ ok: '✓', bad: '✗', checking: '…' }[st] || '!'}</i>${label}</button>`;
+    const g = this.google();
+    el.innerHTML = ic('claude', 'Claude', this.claude, { ok: 'API key works', missing: 'No API key', checking: 'Checking key…', bad: this.claudeMsg }[this.claude])
+      + ic('google', 'Google', g === 'idle' ? 'warn' : g, { ok: 'Signed in', missing: 'Not set up', idle: 'Not signed in — tap to sign in' }[g]);
+    el.querySelector('[data-k="claude"]').onclick = () => go('cai-dat');
+    el.querySelector('[data-k="google"]').onclick = () => (gOk() ? toast('Google: signed in') : googleSignIn(err => { if (err) toast(err); else { toast('Google: signed in'); this.paint(); } }));
+    const b = document.getElementById('credmsg'); if (b) b.outerHTML = this.banner();
+  },
+  banner() {
+    const m = [];
+    if (this.claude === 'missing') m.push('<b>Claude:</b> add your API key in <a href="#cai-dat">Settings</a> to use voice commands and summaries.');
+    if (this.claude === 'bad') m.push(`<b>Claude:</b> ${esc(this.claudeMsg)} (<a href="#cai-dat">Settings</a>)`);
+    const g = this.google();
+    if (g === 'missing') m.push('<b>Google:</b> set up the Client ID in <a href="#cai-dat">Settings</a> for the OR schedule.');
+    if (g === 'idle') m.push('<b>Google:</b> not signed in — tap the Google icon at the top (needed for the OR schedule).');
+    return `<div id="credmsg">${m.length ? `<div class="notice small">${m.join('<br>')}</div>` : ''}</div>`;
+  },
+};
 async function orRun(out) {
   const btn = document.getElementById('orsync'); if (btn) btn.disabled = true;
   out.innerHTML = '<p class="small muted">Checking Gmail for schedule emails…</p>';
@@ -551,45 +618,242 @@ async function orRun(out) {
     out.innerHTML = res.length ? `<ul class="orlist">${res.map(r => `<li class="${r.status}"><b>${d(r.date)}</b> · ${MSG[r.status] || r.status}${r.title ? `<br><small>${esc(r.title)}</small>` : ''}${r.error ? `<br><small>${esc(r.error)}</small>` : ''}</li>`).join('')}</ul>`
       : `<p class="small muted">No new schedule emails in the last ${C.orDays || 2} days.</p>`;
   } catch (e) {
-    if (e.status === 401) { Gtok.token = ''; out.innerHTML = '<p class="flag">Google sign-in expired. Tap the button again.</p>'; }
+    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('ttba_gtok'); } catch {} Cred.paint(); out.innerHTML = '<p class="flag">Google sign-in expired. Tap the button again.</p>'; }
     else out.innerHTML = `<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.status === 404 ? 'Calendar not found — check the Calendar ID in Settings.' : e.message)}</p>`;
   } finally { if (btn) btn.disabled = false; }
 }
 
-// ---------- danh sách ca ----------
-function renderList() {
-  const cs = [...S.cases].sort((a, b) => b.updated - a.updated);
+// ---------- khoa phòng: phòng / giường (S.ward, đồng bộ qua dòng WARD_ID của ttba_cases) ----------
+const roomById = id => S.ward.rooms.find(r => r.id === id);
+const isActive = c => !c.archived;
+const bedCase = (rid, b) => S.cases.find(c => isActive(c) && c.loc?.room === rid && c.loc?.bed === b);
+const saveWard = () => { S.ward.updated = Date.now(); save(); };
+const OPEN_KEY = 'trieusnote_ttba_open';
+let openRooms = {}; try { openRooms = JSON.parse(localStorage.getItem(OPEN_KEY)) || {}; } catch {}
+const dmy = t => new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' });
+function newCase(loc) {
+  const c = { id: uid(), label: '', bn: { ...BN_DEF }, loc: loc || null, created: Date.now(), updated: Date.now(), status: 'draft', segs: [], form: null, meta: null, todos: [], notes: [] };
+  if (loc) c.bn.phong = roomById(loc.room)?.no || '';
+  S.cases.push(c); return c;
+}
+function archiveCase(c) { c.archived = Date.now(); c.lastLoc = c.loc; c.loc = null; touch(c); }
+const caseBtn = c => `<button class="case" type="button" data-id="${c.id}"><b>${esc(caseName(c))}</b><span>${esc(caseSub(c)) || '—'}</span><i><span class="st ${c.status}">${STATUS[c.status]}</span></i>${tagsHtml(c)}</button>`;
+function bedHtml(r, b) {
+  const c = bedCase(r.id, b);
+  if (!c) return `<button type="button" class="bed free" data-r="${r.id}" data-b="${b}"><span class="bno">Bed ${b}</span><span class="muted">Empty</span></button>`;
+  const bn = bnOf(c), todo = (c.todos || []).filter(t => !t.done), notes = c.notes || [];
+  return `<button type="button" class="bed${c.discharge ? ' dc' : ''}" data-r="${r.id}" data-b="${b}"><span class="bno">Bed ${b}</span>
+    <b>${esc(caseName(c))}</b><small>${esc([bn.tuoi && bn.tuoi + ' y', bn.gioi && (bn.gioi === 'nu' ? 'F' : 'M')].filter(Boolean).join(' · '))}</small>${tagsHtml(c)}
+    ${todo.length ? `<ul class="btodo">${todo.slice(0, 3).map(t => `<li>☐ ${esc(t.text)}</li>`).join('')}${todo.length > 3 ? `<li class="muted">+${todo.length - 3} more</li>` : ''}</ul>` : ''}
+    ${notes.length ? `<ul class="bnote">${notes.slice(-2).map(n => `<li>⚠ ${esc(n.text)}</li>`).join('')}</ul>` : ''}</button>`;
+}
+function renderWard() {
+  const rooms = S.ward.rooms;
+  const loose = S.cases.filter(c => isActive(c) && !c.loc).sort((a, b) => b.updated - a.updated);
+  const arch = S.cases.filter(c => c.archived).sort((a, b) => b.archived - a.archived);
   $app.innerHTML = `
-    ${!C.key ? `<div class="notice"><b>Getting started:</b> open <a href="#cai-dat">Settings</a> and paste a Claude API key (stored on this device only). Dictation works without a key.</div>` : ''}
-    <button class="newcase" type="button" id="new">+ New case</button>
+    ${Cred.banner()}
+    ${rooms.length ? rooms.map(r => {
+      const n = Array.from({ length: r.beds }, (_, i) => bedCase(r.id, i + 1)).filter(Boolean).length;
+      return `<details class="room" data-r="${r.id}"${openRooms[r.id] === false ? '' : ' open'}><summary><span><b>Room ${esc(r.no)}</b>${r.name ? ` · ${esc(r.name)}` : ''}</span><span class="occ">${n}/${r.beds}</span></summary>
+        <div class="beds">${Array.from({ length: r.beds }, (_, i) => bedHtml(r, i + 1)).join('')}</div></details>`;
+    }).join('') : '<div class="notice"><b>Set up your ward:</b> add the rooms you look after, their names and how many beds each has. Then tap a bed and speak, e.g. “Giường này có bệnh nhân mới, tên …, 68 tuổi”.</div>'}
+    <button class="ghost" type="button" id="editrooms">${rooms.length ? 'Edit rooms' : '+ Add rooms'}</button>
     <div class="orbox"><button class="ghost orbtn" type="button" id="orsync">Update OR schedule → Calendar</button><div id="orres">${C.orLast ? `<p class="small muted">Last updated ${fmtTime(C.orLast)}</p>` : ''}</div></div>
-    <div class="cases">${cs.map(c => `<button class="case" type="button" data-id="${c.id}"><b>${esc(caseName(c))}</b><span>${esc(caseSub(c)) || '—'}</span><i><span class="st ${c.status}">${STATUS[c.status]}</span></i>${tagsHtml(c)}</button>`).join('') || '<p class="empty">No cases yet.</p>'}</div>
-    <button class="ghost demo" type="button" id="demo">View sample case (fake patient)</button>
-    <p class="muted small">${syncLine()}${C.keepDays > 0 ? `; auto-deleted after ${C.keepDays} days without edits` : ''}. When dictating, do not say the patient's name, phone or record number.</p>`;
-  document.getElementById('new').onclick = () => {
-    const c = { id: uid(), label: '', bn: { ...BN_DEF }, created: Date.now(), updated: Date.now(), status: 'draft', segs: [], form: null, meta: null };
-    S.cases.push(c); save(); go('c/' + c.id + '/ghi');
-  };
+    ${loose.length ? `<details class="room" open><summary><span><b>Without a bed</b></span><span class="occ">${loose.length}</span></summary><div class="cases">${loose.map(caseBtn).join('')}</div></details>` : ''}
+    <details class="room"><summary><span><b>Archive</b> <small class="muted">discharged / replaced patients</small></span><span class="occ">${arch.length}</span></summary><div class="cases">${arch.map(caseBtn).join('') || '<p class="empty">Empty.</p>'}</div></details>
+    <div class="row"><button class="ghost grow" type="button" id="new">+ Case without a bed</button><button class="ghost grow" type="button" id="demo">Sample case</button></div>
+    <p class="muted small">${syncLine()}${C.keepDays > 0 ? `; archived and bed-less cases are deleted after ${C.keepDays} days without edits` : ''}.</p>`;
+  $app.querySelectorAll('details.room[data-r]').forEach(d => d.addEventListener('toggle', () => { openRooms[d.dataset.r] = d.open; try { localStorage.setItem(OPEN_KEY, JSON.stringify(openRooms)); } catch {} }));
+  $app.querySelectorAll('.bed').forEach(b => (b.onclick = () => go(`g/${b.dataset.r}/${b.dataset.b}`)));
+  $app.querySelectorAll('.case').forEach(b => (b.onclick = () => go('c/' + b.dataset.id)));
+  document.getElementById('editrooms').onclick = () => go('phong');
+  document.getElementById('new').onclick = () => { const c = newCase(null); save(); go('c/' + c.id + '/ghi'); };
+  document.getElementById('demo').onclick = () => { let c = S.cases.find(x => x.demo); if (!c) { c = demoCase(); S.cases.push(c); save(); } go('c/' + c.id + '/duyet'); };
   document.getElementById('orsync').onclick = orButton;
   orPreload();
-  document.getElementById('demo').onclick = () => {
-    let c = S.cases.find(x => x.demo);
-    if (!c) { c = demoCase(); S.cases.push(c); save(); }
-    go('c/' + c.id + '/duyet');
+}
+
+// --- sửa danh sách phòng ---
+function renderRooms() {
+  let rows = S.ward.rooms.map(r => ({ ...r }));
+  const draw = () => {
+    $app.innerHTML = `<button class="back" type="button" id="back">‹ Ward</button><h2>Rooms</h2>
+      <div class="card set"><div class="rooms-ed">${rows.map((r, i) => `<div class="room-ed" data-i="${i}">
+        <label class="bn-f">Room no.<input name="no" value="${esc(r.no)}" placeholder="12"></label>
+        <label class="bn-f">Name<input name="name" value="${esc(r.name)}" placeholder="e.g. Men / Post-op"></label>
+        <label class="bn-f">Beds<input name="beds" type="number" inputmode="numeric" min="1" max="40" value="${r.beds}"></label>
+        <button type="button" class="ghost del" aria-label="Remove room">✕</button></div>`).join('') || '<p class="muted small">No rooms yet.</p>'}</div>
+        <button type="button" class="ghost" id="addroom">+ Add room</button>
+        <button type="button" id="saverooms">Save</button>
+        <p class="small muted" style="margin:0">Patients in a removed room or bed move to “Without a bed”; nothing is deleted.</p></div>`;
+    const read = () => $app.querySelectorAll('.room-ed').forEach(el => { const r = rows[+el.dataset.i]; r.no = el.querySelector('[name=no]').value.trim(); r.name = el.querySelector('[name=name]').value.trim(); r.beds = Math.min(40, Math.max(1, parseInt(el.querySelector('[name=beds]').value, 10) || 1)); });
+    document.getElementById('back').onclick = () => go('');
+    document.getElementById('addroom').onclick = () => { read(); rows.push({ id: uid(), no: '', name: '', beds: 4 }); draw(); $app.querySelector('.room-ed:last-child [name=no]')?.focus(); };
+    $app.querySelectorAll('.room-ed .del').forEach(b => (b.onclick = () => { read(); rows.splice(+b.closest('.room-ed').dataset.i, 1); draw(); }));
+    document.getElementById('saverooms').onclick = () => {
+      read(); rows = rows.filter(r => r.no || r.name);
+      const moved = S.cases.filter(c => isActive(c) && c.loc && !rows.some(r => r.id === c.loc.room && c.loc.bed <= r.beds));
+      if (moved.length && !confirm(`${moved.length} patient(s) will move to “Without a bed”. Continue?`)) return;
+      moved.forEach(c => { c.loc = null; touch(c); });
+      S.ward.rooms = rows; S.cases.forEach(c => { if (c.loc) { const r = roomById(c.loc.room); if (r && bnOf(c).phong !== r.no) { c.bn = { ...bnOf(c), phong: r.no }; } } });
+      saveWard(); toast('Rooms saved'); go('');
+    };
   };
-  $app.querySelectorAll('.case').forEach(b => (b.onclick = () => go('c/' + b.dataset.id)));
+  draw();
+}
+
+// --- trang giường: thông tin BN + lệnh giọng nói tự nhiên ---
+const CMD_TYPES = { admit: 'Admit new patient', replace: 'Replace patient (current → archive)', discharge: 'Discharge', update: 'Update patient info', clinical: 'Add to medical record', todo: 'To do', note: 'Note / caution' };
+const CMD_SCHEMA = { type: 'object', properties: {
+  hieu: { type: 'string' },
+  actions: { type: 'array', items: { type: 'object', properties: {
+    type: { type: 'string', enum: Object.keys(CMD_TYPES) },
+    ten: { type: 'string' }, tuoi: { type: 'string' }, gioi: { type: 'string', enum: ['', 'nam', 'nu'] }, can_nang: { type: 'string' },
+    dtd: { type: 'string', enum: ['', 'co', 'khong'] }, bmv: { type: 'string', enum: ['', 'co', 'khong'] }, creatinin: { type: 'string' },
+    benh_nen_khac: { type: 'string' }, text: { type: 'string' }, topic: { type: 'string', enum: TOPICS.map(t => t[0]) },
+  }, required: ['type', 'ten', 'tuoi', 'gioi', 'can_nang', 'dtd', 'bmv', 'creatinin', 'benh_nen_khac', 'text', 'topic'], additionalProperties: false } },
+}, required: ['hieu', 'actions'], additionalProperties: false };
+const CMD_SYSTEM = `Bạn là trợ lý quản lý giường bệnh cho bác sĩ phẫu thuật mạch máu tại Việt Nam. Đầu vào là một câu lệnh bác sĩ nói về MỘT giường (chữ từ nhận dạng giọng nói tiếng Việt, có thể sai chính tả, thiếu dấu câu) và trạng thái hiện tại của giường.
+Hãy tách câu lệnh thành các hành động (mảng "actions", đúng thứ tự cần làm):
+- "admit": giường đang trống, có bệnh nhân mới. Điền ten (viết hoa chữ cái đầu mỗi từ), tuoi (số), gioi ("nam"/"nu"), can_nang (kg, số), các bệnh nền nếu nói tới.
+- "replace": giường ĐANG có bệnh nhân và câu lệnh nói giường này có bệnh nhân mới / đổi bệnh nhân khác → bệnh nhân cũ chuyển lưu trữ; điền thông tin bệnh nhân mới như admit.
+- "discharge": bệnh nhân hiện tại xuất viện (hôm nay hoặc ngày được nói). text = ghi chú kèm theo (vd hẹn tái khám, thuốc về), "" nếu không có.
+- "update": bổ sung/sửa thông tin hành chính hoặc bệnh nền của bệnh nhân hiện tại (tuổi, cân nặng, giới, đái tháo đường, bệnh mạch vành mạn đã can thiệp (đặt stent/PCI hoặc CABG), creatinin, bệnh nền khác). Chỉ điền trường được nói tới, còn lại "".
+- "clinical": thông tin chuyên môn đưa vào bệnh án (triệu chứng, vết loét ở vị trí…, nhiễm trùng…, kết quả cận lâm sàng, diễn biến, thủ thuật đã làm). text = câu bệnh án ngắn gọn, chuẩn thuật ngữ y khoa tiếng Việt; topic = chủ đề phù hợp nhất (benh_su, tien_su, kham, mach_mau, cls, cd, dieu_tri, ra_vien hoặc "").
+- "todo": việc cần làm (xét nghiệm, chụp, hội chẩn, thay băng, gọi người nhà…). Mỗi việc một action, text ngắn gọn bắt đầu bằng động từ.
+- "note": lưu ý cần nhớ nhưng không phải việc cần làm (dị ứng, nguy cơ té ngã, nhịn ăn, người nhà…).
+Quy tắc: dtd/bmv = "co" hoặc "khong" chỉ khi được nói tới, còn lại "". creatinin đổi ra µmol/L, chỉ ghi số. benh_nen_khac = các bệnh nền khác (ngoài đái tháo đường, bệnh mạch vành) cách nhau bằng dấu phẩy, vd "Tăng huyết áp, Suy tim". Một bệnh nền mới vừa là "update" (để gắn thẻ) — không cần thêm "clinical" trừ khi có chi tiết chuyên môn. Không bịa thông tin. Trường không dùng để "". "hieu" = một câu tiếng Việt tóm tắt bạn đã hiểu gì; nếu có phần không rõ thì nói ở đó.`;
+async function interpret(rid, b, text) {
+  const r = roomById(rid), c = bedCase(rid, b), bn = c && bnOf(c);
+  const st = c ? `đang có bệnh nhân: ${bn.ten || '(chưa có tên)'}${bn.tuoi ? ', ' + bn.tuoi + ' tuổi' : ''}${bn.gioi ? ', ' + (bn.gioi === 'nu' ? 'nữ' : 'nam') : ''}${c.discharge ? ', đã ghi xuất viện' : ''}` : 'trống';
+  const g = glossaryText();
+  const content = `Hôm nay: ${new Date().toLocaleDateString('vi-VN')}. Phòng ${r.no}${r.name ? ' (' + r.name + ')' : ''}, giường ${b}. Trạng thái giường: ${st}.\n${g ? `Từ điển cá nhân (cách đọc = cách viết):\n${g}\n` : ''}Câu lệnh của bác sĩ:\n${text}`;
+  return (await claudeJSON({ system: CMD_SYSTEM, content, schema: CMD_SCHEMA, effort: 'low', max_tokens: 4000 })).out;
+}
+function setBn(c, a, rid) {
+  const b = bnOf(c), yn = v => (v === 'co' ? true : v === 'khong' ? false : undefined);
+  for (const [k, f] of [['ten', 'ten'], ['tuoi', 'tuoi'], ['gioi', 'gioi'], ['can_nang', 'can_nang'], ['creatinin', 'creat']]) if ((a[k] || '').trim()) b[f] = a[k].trim();
+  if (yn(a.dtd) !== undefined) b.dtd = yn(a.dtd);
+  if (yn(a.bmv) !== undefined) b.bmv = yn(a.bmv);
+  const more = (a.benh_nen_khac || '').split(/[,;]/).map(s => s.trim()).filter(Boolean);
+  if (more.length) b.khac = [...new Set([...(b.khac || []), ...more])];
+  if (rid) b.phong = roomById(rid)?.no || b.phong;
+  c.bn = b;
+}
+const PRIO = { replace: 0, admit: 0, update: 1, discharge: 2, clinical: 3, todo: 4, note: 5 };
+function applyActions(rid, b, acts) {
+  let c = bedCase(rid, b); const now = Date.now(), done = [];
+  for (const a of [...acts].sort((x, y) => PRIO[x.type] - PRIO[y.type])) {
+    if (a.type === 'admit' || a.type === 'replace') {
+      if (c) { archiveCase(c); done.push('archived ' + caseName(c)); }
+      c = newCase({ room: rid, bed: b }); setBn(c, a, rid); done.push('admitted'); continue;
+    }
+    if (!c) { if (a.type === 'update') { c = newCase({ room: rid, bed: b }); setBn(c, a, rid); continue; } done.push(`skipped “${CMD_TYPES[a.type]}” (bed is empty)`); continue; }
+    c.todos ||= []; c.notes ||= [];
+    if (a.type === 'update') setBn(c, a, rid);
+    else if (a.type === 'discharge') c.discharge = { at: now, note: (a.text || '').trim() };
+    else if (a.type === 'clinical' && a.text.trim()) { c.segs.push({ id: uid(), at: now, topic: a.topic || '', text: a.text.trim(), src: 'cmd' }); c.status = c.form ? 'review' : 'draft'; }
+    else if (a.type === 'todo' && a.text.trim()) c.todos.push({ id: uid(), text: a.text.trim(), done: false, at: now });
+    else if (a.type === 'note' && a.text.trim()) c.notes.push({ id: uid(), text: a.text.trim(), at: now });
+  }
+  if (c) touch(c); else save();
+  return done;
+}
+function actionForm(a, i, cur) {
+  const f = (k, l, extra = '') => `<label class="bn-f">${l}<input data-f="${k}" value="${esc(a[k])}" ${extra}></label>`;
+  const yn = (k, l) => `<label class="bn-f">${l}<select data-f="${k}">${[['', '—'], ['co', 'Yes'], ['khong', 'No']].map(([v, t]) => `<option value="${v}"${a[k] === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
+  const who = ['admit', 'replace', 'update'].includes(a.type);
+  return `<div class="act" data-i="${i}"><label class="act-h"><input type="checkbox" checked> <b>${CMD_TYPES[a.type]}</b>${a.type === 'replace' && cur ? ` <small>— ${esc(caseName(cur))} → archive</small>` : ''}</label>
+    ${who ? `<div class="bn-row">${f('ten', 'Full name')}${f('tuoi', 'Age', 'inputmode="numeric"')}
+      <label class="bn-f">Sex<select data-f="gioi">${[['', '—'], ['nam', 'Male'], ['nu', 'Female']].map(([v, t]) => `<option value="${v}"${a.gioi === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+      ${f('can_nang', 'Weight (kg)', 'inputmode="decimal"')}${yn('dtd', 'Diabetes')}${yn('bmv', 'CAD s/p PCI/CABG')}${f('creatinin', 'Creatinine (µmol/L)', 'inputmode="decimal"')}${f('benh_nen_khac', 'Other comorbidities')}</div>` : ''}
+    ${a.type === 'clinical' ? `<label class="bn-f">Topic<select data-f="topic">${TOPICS.map(([k, , l]) => `<option value="${k}"${a.topic === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
+    ${['discharge', 'clinical', 'todo', 'note'].includes(a.type) ? `<textarea data-f="text" rows="2" placeholder="${a.type === 'discharge' ? 'Discharge note (optional)' : ''}">${esc(a.text)}</textarea>` : ''}</div>`;
+}
+function renderBed(rid, b) {
+  const r = roomById(rid); if (!r || b > r.beds) return go('');
+  let pending = null;
+  const draw = () => {
+    const cur = bedCase(rid, b), bn = cur && bnOf(cur);
+    $app.innerHTML = `<div class="row"><button class="back" type="button" id="back">‹ Ward</button></div>
+      <h2>Room ${esc(r.no)}${r.name ? ` · ${esc(r.name)}` : ''} · Bed ${b}</h2>
+      ${cur ? `<div class="card bedpt">
+        <div class="bn-s"><b>${esc(caseName(cur))}</b><small>${esc([bn.tuoi && bn.tuoi + ' y', bn.gioi && (bn.gioi === 'nu' ? 'female' : 'male'), bn.can_nang && bn.can_nang + ' kg'].filter(Boolean).join(' · ')) || '—'}</small></div>
+        ${tagsHtml(cur)}
+        ${cur.discharge ? `<p class="dcline">Discharged ${dmy(cur.discharge.at)}${cur.discharge.note ? ' — ' + esc(cur.discharge.note) : ''} <button type="button" class="linkbtn" id="undc">undo</button></p>` : ''}
+        ${(cur.todos || []).length ? `<div><b class="small">To do</b><ul class="todos">${cur.todos.map(t => `<li class="${t.done ? 'done' : ''}"><label><input type="checkbox" data-t="${t.id}"${t.done ? ' checked' : ''}> ${esc(t.text)}</label><button type="button" class="linkbtn" data-dt="${t.id}" aria-label="Delete">✕</button></li>`).join('')}</ul></div>` : ''}
+        ${(cur.notes || []).length ? `<div><b class="small">Notes</b><ul class="todos">${cur.notes.map(n => `<li><span>⚠ ${esc(n.text)} <small class="muted">${dmy(n.at)}</small></span><button type="button" class="linkbtn" data-dn="${n.id}" aria-label="Delete">✕</button></li>`).join('')}</ul></div>` : ''}
+        <div class="row"><button type="button" class="grow" id="open">Open record →</button>${cur.discharge ? '' : '<button type="button" class="ghost" id="dc">Discharge</button>'}<button type="button" class="ghost" id="arch">Archive</button></div>
+      </div>` : `<div class="card bedpt"><p class="muted" style="margin:0">Empty bed.</p><button type="button" class="ghost" id="manual">Admit manually</button></div>`}
+      <div class="card cmd">
+        <b>Speak or type a command</b>
+        <textarea id="cmdtxt" rows="3" placeholder="“Giường này có bệnh nhân mới, tên Nguyễn Văn A, 68 tuổi, đái tháo đường” · “Bệnh nhân xuất viện hôm nay” · “Loét gót chân phải 2 cm, nhiễm trùng” · “Hôm nay cần làm siêu âm Doppler”"></textarea>
+        <div class="row">${SR ? '<button type="button" class="ghost" id="cmdmic">🎤 Speak</button>' : ''}<button type="button" class="grow" id="cmdgo">Understand →</button></div>
+        <p class="small muted" style="margin:0">Claude reads the command (including the name) and shows the changes for you to check before anything is saved.</p>
+      </div>
+      <div id="cmdprev"></div>`;
+    document.getElementById('back').onclick = () => go('');
+    if (cur) {
+      document.getElementById('open').onclick = () => go('c/' + cur.id);
+      document.getElementById('dc')?.addEventListener('click', () => { cur.discharge = { at: Date.now(), note: '' }; touch(cur); draw(); });
+      document.getElementById('undc')?.addEventListener('click', () => { delete cur.discharge; touch(cur); draw(); });
+      document.getElementById('arch').onclick = () => { if (confirm(`Move ${caseName(cur)} to the archive and free this bed?`)) { archiveCase(cur); draw(); } };
+      $app.querySelectorAll('[data-t]').forEach(x => (x.onchange = () => { const t = cur.todos.find(y => y.id === x.dataset.t); t.done = x.checked; touch(cur); draw(); }));
+      $app.querySelectorAll('[data-dt]').forEach(x => (x.onclick = () => { cur.todos = cur.todos.filter(y => y.id !== x.dataset.dt); touch(cur); draw(); }));
+      $app.querySelectorAll('[data-dn]').forEach(x => (x.onclick = () => { cur.notes = cur.notes.filter(y => y.id !== x.dataset.dn); touch(cur); draw(); }));
+    } else document.getElementById('manual').onclick = () => { const n = newCase({ room: rid, bed: b }); save(); go('c/' + n.id + '/ghi'); };
+    const $t = document.getElementById('cmdtxt'), $mic = document.getElementById('cmdmic');
+    if ($mic) $mic.onclick = async () => {
+      if (Dict.active) { const add = Dict.stop(); $mic.classList.remove('on'); $mic.textContent = '🎤 Speak'; if (add) $t.value = ($t.value.trim() ? $t.value.trim() + ' ' : '') + add; return; }
+      const base = $t.value.trim();
+      const ok = await Dict.start((fin, interim, failed) => { $t.value = (base ? base + ' ' : '') + fin + (interim ? ' ' + interim : ''); if (failed) { $mic.classList.remove('on'); $mic.textContent = '🎤 Speak'; } });
+      if (ok) { $mic.classList.add('on'); $mic.textContent = '■ Stop'; }
+    };
+    document.getElementById('cmdgo').onclick = async () => {
+      if (Dict.active) { const add = Dict.stop(); if (add) $t.value = ($t.value.trim() ? $t.value.trim() + ' ' : '') + add; }
+      const text = $t.value.trim(); if (!text) return toast('Say or type a command first');
+      const busy = document.createElement('div'); busy.className = 'busy';
+      busy.innerHTML = '<div><div class="spin"></div><p>Claude is reading the command…</p></div>'; document.body.append(busy);
+      try { pending = await interpret(rid, b, text); pending.text = text; drawPreview(); }
+      catch (e) { toast(apiError(e)); } finally { busy.remove(); }
+    };
+    if (pending) drawPreview();
+  };
+  const drawPreview = () => {
+    const box = document.getElementById('cmdprev'), cur = bedCase(rid, b);
+    if (!pending.actions.length) { box.innerHTML = `<div class="notice">${esc(pending.hieu || 'Nothing to change.')}</div>`; return; }
+    box.innerHTML = `<div class="card cmdprev"><p class="small" style="margin:0"><b>Understood:</b> <span lang="vi">${esc(pending.hieu)}</span></p>
+      ${pending.actions.map((a, i) => actionForm(a, i, cur)).join('')}
+      <div class="row"><button type="button" class="grow" id="apply">Apply</button><button type="button" class="ghost" id="cancel">Cancel</button></div></div>`;
+    box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    box.querySelector('#cancel').onclick = () => { pending = null; box.innerHTML = ''; };
+    box.querySelector('#apply').onclick = () => {
+      const acts = [];
+      box.querySelectorAll('.act').forEach(el => {
+        if (!el.querySelector('.act-h input').checked) return;
+        const a = { ...pending.actions[+el.dataset.i] };
+        el.querySelectorAll('[data-f]').forEach(x => (a[x.dataset.f] = x.value));
+        acts.push(a);
+      });
+      const msgs = applyActions(rid, b, acts);
+      pending = null; toast('Applied' + (msgs.filter(m => m.startsWith('skipped')).length ? ' — ' + msgs.filter(m => m.startsWith('skipped')).join('; ') : ''));
+      draw();
+    };
+  };
+  draw();
 }
 
 // ---------- một ca ----------
 function renderCase(c, tab) {
   $app.innerHTML = `
     <div class="casehead">
-      <div class="row"><button class="back" type="button" id="back">‹ Cases</button><button class="back delcase" type="button" id="delcase">Delete case</button></div>
+      <div class="row"><button class="back" type="button" id="back">${c.loc ? '‹ Bed' : '‹ Ward'}</button><button class="back delcase" type="button" id="delcase">Delete case</button></div>
       ${bnBlock(c)}
       <div class="tabs" role="tablist">${[['ghi', 'Record'], ['duyet', 'Review'], ['hep', 'Heparin'], ['xuat', 'Export']].map(([k, l]) => `<button type="button" role="tab" data-t="${k}" aria-selected="${k === tab}">${l}</button>`).join('')}</div>
     </div>
     <div id="pane" style="display:grid;gap:12px"></div>`;
-  document.getElementById('back').onclick = () => go('');
+  document.getElementById('back').onclick = () => go(c.loc ? `g/${c.loc.room}/${c.loc.bed}` : '');
   document.getElementById('delcase').onclick = () => { if (confirm(`Permanently delete "${caseName(c)}"${c._s ? ' (also on Supabase)' : ''}?`)) { forget(c.id); go(''); } };
   wireBn(c, $app.querySelector('.casehead'));
   $app.querySelectorAll('.tabs [data-t]').forEach(b => (b.onclick = () => go(`c/${c.id}/${b.dataset.t}`)));
@@ -854,7 +1118,7 @@ function paneExport(c, $p) {
 function renderSettings() {
   document.querySelector('.dock')?.remove();
   $app.innerHTML = `
-    <button class="back" type="button" id="back">‹ Cases</button>
+    <button class="back" type="button" id="back">‹ Ward</button>
     <h2>Settings</h2>
     <div class="set card">
       <label>Claude API key
@@ -906,10 +1170,10 @@ function renderSettings() {
   const $k = document.getElementById('key');
   document.getElementById('show').onclick = e => { $k.type = $k.type === 'password' ? 'text' : 'password'; e.target.textContent = $k.type === 'password' ? 'Show' : 'Hide'; };
   const collect = () => { C.key = $k.value.trim(); C.model = document.getElementById('model').value; C.glossary = document.getElementById('gloss').value; C.keepDays = Math.max(0, parseInt(document.getElementById('keep').value, 10) || 0); saveCfg(); };
-  document.getElementById('saveset').onclick = () => { collect(); toast('Settings saved'); };
+  document.getElementById('saveset').onclick = () => { collect(); toast('Settings saved'); Cred.check(); };
   document.getElementById('saveor').onclick = () => {
     C.gClientId = document.getElementById('gcid').value.trim(); C.gCalendarId = document.getElementById('gcal').value.trim() || 'primary';
-    C.orDays = Math.min(30, Math.max(1, parseInt(document.getElementById('ordays').value, 10) || 2)); saveCfg(); Gtok.token = ''; toast('Saved');
+    C.orDays = Math.min(30, Math.max(1, parseInt(document.getElementById('ordays').value, 10) || 2)); saveCfg(); Gtok.token = ''; try { sessionStorage.removeItem('ttba_gtok'); } catch {} Cred.paint(); toast('Saved');
   };
   document.getElementById('test').onclick = async () => {
     collect();
@@ -925,5 +1189,6 @@ function renderSettings() {
 
 expired();
 route();
+Cred.check();
 Sync.init().then(() => { if (Sync.state !== 'off') quietRoute(); });
 })();

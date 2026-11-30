@@ -671,14 +671,14 @@ async function orRun() {
   orShow('<p class="small muted">Checking Gmail for schedule emails…</p>');
   try {
     await loadScript(XLSX_URL);
-    const res = await ORS.run({ token: Gtok.token, calendarId: C.gCalendarId || 'primary', days: C.orDays || 2, readXlsx });
+    const res = await ORS.run({ token: Gtok.token, calendarId: C.gCalendarId || 'primary', days: C.orDays || 2, readXlsx, enrich: orAI() });
     C.orLast = Date.now(); saveCfg();
-    res.forEach(r => r.date && r.ops && orStore(r.date, r.ops));
+    res.forEach(r => r.date && r.ops && orStore(r.date, r.ops, r.ai));
     if (location.hash === '#or') renderOR();
     const d = x => (x ? x.split('-').reverse().join('/') : '—');
     const MSG = { created: '✓ Added to Calendar', exists: 'Already in Calendar', nocases: 'No Pt tim cases', noxlsx: 'No .xlsx attachment', nodate: 'No date in the email subject', error: '✗ Error (will retry next time)' };
     Or.st = res.some(r => r.status === 'error') ? 'err' : 'ok';
-    orShow(res.length ? `<ul class="orlist">${res.map(r => `<li class="${r.status}"><b>${d(r.date)}</b> · ${MSG[r.status] || r.status}${r.title ? `<br><small>${esc(r.title)}</small>` : ''}${r.error ? `<br><small>${esc(r.error)}</small>` : ''}</li>`).join('')}</ul>`
+    orShow(res.length ? `<ul class="orlist">${res.map(r => `<li class="${r.status}"><b>${d(r.date)}</b> · ${MSG[r.status] || r.status}${r.title ? `<br><small>${esc(r.title)}</small>` : ''}${r.ai ? ' <em class="tag">AI</em>' : r.aiError ? `<br><small>AI unavailable (${esc(r.aiError)}) — keyword rules used</small>` : ''}${r.error ? `<br><small>${esc(r.error)}</small>` : ''}</li>`).join('')}</ul>`
       : `<p class="small muted">No new schedule emails in the last ${C.orDays || 2} days.</p>`);
   } catch (e) {
     Or.st = 'err';
@@ -687,13 +687,50 @@ async function orRun() {
   } finally { if (Or.st === 'run') Or.st = ''; orBtnState(); }
 }
 
+// ---------- OR schedule AI step (Groq): subspecialty group + English procedure name ----------
+// Only diagnosis / procedure text is sent (the sheet's name column is never read; names are masked anyway). Results are cached per text.
+const OR_AI_KEY = 'trieusnote_ttba_orai';
+let orAiCache = {}; try { orAiCache = JSON.parse(localStorage.getItem(OR_AI_KEY)) || {}; } catch {}
+const OR_AI_SYSTEM = `You read entries from a Vietnamese operating-room list of a cardiovascular and vascular surgery department.
+Each item has an index i, the Vietnamese diagnosis "dx" and the planned operation "proc" (either may be empty).
+For every item return:
+- group: exactly one of
+  Coronary (coronary artery disease, CABG),
+  Valve (mitral / aortic / tricuspid valve repair or replacement),
+  Cardiac Tumor (myxoma and other heart tumours),
+  Carotid/Cerebrovascular (carotid or vertebral arteries, neck / skull-base bypass),
+  Aorta (aortic aneurysm or dissection, aortic arch, ascending / thoracic / abdominal aorta, EVAR / TEVAR),
+  Peripheral Arterial (arteries of the limbs, iliac, femoral, popliteal, tibial: bypass, endarterectomy, angioplasty, stenting, thrombectomy, amputation for ischaemia),
+  Venous (varicose veins, chronic venous insufficiency, venous ablation / EVLA, DVT),
+  Vascular Access (AV fistula or graft for dialysis, dialysis catheter),
+  Other (anything else).
+- en: the operation as a concise standard English surgical term, as a surgeon would write it on an OR list. Keep side (left / right), level, approach and graft type when stated. Do not add anything that is not stated. If proc is empty, return "".
+Return exactly one result per input item, with the same i.`;
+const OR_AI_SCHEMA = { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: {
+  i: { type: 'integer' }, group: { type: 'string', enum: [...ORS.ORDER, 'Other'] }, en: { type: 'string' },
+}, required: ['i', 'group', 'en'], additionalProperties: false } } }, required: ['items'], additionalProperties: false };
+const orKey = op => `${op.diagnosis || ''}␟${op.procedure || ''}`.normalize('NFC').toLowerCase();
+/** enrich() for orschedule.js: one Groq call for the texts not cached yet. Returns [{group, en}] aligned with ops. */
+async function orEnrich(ops) {
+  const todo = [...new Map(ops.filter(o => !orAiCache[orKey(o)]).map(o => [orKey(o), o])).values()];
+  if (todo.length) {
+    const items = todo.map((o, i) => ({ i, dx: maskNames(o.diagnosis).text, proc: maskNames(o.procedure).text }));
+    const { out } = await llmJSON({ name: 'or_list', system: OR_AI_SYSTEM, content: JSON.stringify(items), schema: OR_AI_SCHEMA, effort: 'low', max_tokens: 3000 });
+    out.items.forEach(x => { const o = todo[x.i]; if (o) orAiCache[orKey(o)] = { group: x.group, en: x.en }; });
+    const keys = Object.keys(orAiCache); keys.slice(0, Math.max(0, keys.length - 500)).forEach(k => delete orAiCache[k]);
+    try { localStorage.setItem(OR_AI_KEY, JSON.stringify(orAiCache)); } catch {}
+  }
+  return ops.map(o => orAiCache[orKey(o)] || null);
+}
+const orAI = () => (C.groqKey ? orEnrich : null);
+
 // ---------- OR tab: today's / tomorrow's list (Pt tim department only, no patient names; cached on the device for 7 days) ----------
 const readXlsx = u8 => { const wb = XLSX.read(u8, { type: 'array' }); return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: false, blankrows: true }); };
 const OR_KEY = 'trieusnote_ttba_or';
 let orCache = {}; try { orCache = JSON.parse(localStorage.getItem(OR_KEY)) || {}; } catch {}
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-function orStore(date, ops) {
-  orCache[date] = { ops, at: Date.now() };
+function orStore(date, ops, ai) {
+  orCache[date] = { ops, at: Date.now(), ai: !!ai };
   const keep = ymd(new Date(Date.now() - 7 * 864e5)); Object.keys(orCache).forEach(k => k < keep && delete orCache[k]);
   try { localStorage.setItem(OR_KEY, JSON.stringify(orCache)); } catch {}
 }
@@ -704,8 +741,8 @@ function orDayHtml(hit) {
   hit.ops.forEach(op => (by.get(op.room) || by.set(op.room, []).get(op.room)).push(op));
   const rooms = [...by].sort(([a], [b]) => String(a).localeCompare(String(b), 'vi', { numeric: true }));
   return `<div class="orday">${rooms.map(([room, l]) => `<div class="card orroom"><b class="orrn">OR ${esc(room || 'n/a')}</b><ol>${l.sort((a, b) => (a.position ?? 99) - (b.position ?? 99)).map(op =>
-    `<li><span class="orpos" title="Order in this OR (all departments)">${op.position ? `${op.position}<small>/${op.count}</small>` : '–'}</span><div><b lang="vi">${esc(op.procedure || '(procedure not specified)')}</b>${op.diagnosis ? `<small lang="vi">${esc(op.diagnosis)}</small>` : ''}<span class="tags"><em class="tag">${esc(ORS.LABELS[ORS.classify(op.diagnosis, op.procedure)] || 'Other')}</em></span></div></li>`).join('')}</ol></div>`).join('')}</div>
-    <p class="small muted" style="margin:0">${hit.ops.length} case${hit.ops.length > 1 ? 's' : ''} · ${rooms.length} OR${rooms.length > 1 ? 's' : ''} · loaded ${fmtTime(hit.at)}</p>`;
+    `<li><span class="orpos" title="Order in this OR (all departments)">${op.position ? `${op.position}<small>/${op.count}</small>` : '–'}</span><div><b lang="vi">${esc(op.procedure || '(procedure not specified)')}</b>${op.diagnosis ? `<small lang="vi">${esc(op.diagnosis)}</small>` : ''}${op.en ? `<small class="oren">${esc(op.en)}</small>` : ''}<span class="tags"><em class="tag">${esc(ORS.LABELS[op.group || ORS.classify(op.diagnosis, op.procedure)] || 'Other')}</em></span></div></li>`).join('')}</ol></div>`).join('')}</div>
+    <p class="small muted" style="margin:0">${hit.ops.length} case${hit.ops.length > 1 ? 's' : ''} · ${rooms.length} OR${rooms.length > 1 ? 's' : ''} · loaded ${fmtTime(hit.at)}${hit.ai ? ' · grouped and translated by AI' : ''}</p>`;
 }
 function renderOR() {
   const d = new Date(); d.setDate(d.getDate() + orDay);
@@ -732,9 +769,12 @@ async function orFetch(date) {
   box.innerHTML = '<p class="small muted">Reading the schedule email…</p>';
   try {
     await loadScript(XLSX_URL);
-    const r = window.__TTBA_OR_MOCK__ ? await window.__TTBA_OR_MOCK__(date) : await ORS.fetchDay({ token: Gtok.token, date, readXlsx }); // mock for tests only
+    box.innerHTML += C.groqKey ? '<p class="small muted">Grouping and translating with AI…</p>' : '';
+    let r;
+    if (window.__TTBA_OR_MOCK__) { r = await window.__TTBA_OR_MOCK__(date); if (r) { r.ops = await ORS.enrichSafe(r.ops, orAI()); r.ai = !!r.ops.ai; r.aiError = r.ops.aiError; } } // mock for tests only
+    else r = await ORS.fetchDay({ token: Gtok.token, date, readXlsx, enrich: orAI() });
     if (!r) { box.innerHTML = '<p class="empty">No schedule email for this date in Gmail yet.</p>'; return; }
-    orStore(date, r.ops); if (location.hash === '#or') renderOR();
+    orStore(date, r.ops, r.ai); if (location.hash === '#or') renderOR();
   } catch (e) {
     if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); box.innerHTML = '<p class="flag">Google sign-in expired. Tap Load again.</p>'; }
     else box.innerHTML = `<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.message)}</p>`;

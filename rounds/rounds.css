@@ -266,3 +266,4 @@ header .headin { flex-wrap: nowrap; }
 .appic.google span { font: 700 19px/1 Arial, sans-serif; color: #4285f4; }
 .orcal { display: grid; gap: 8px; padding: 12px; }
 #orsync:disabled { opacity: .7; }
+.orroom li small.oren { font-style: italic; }

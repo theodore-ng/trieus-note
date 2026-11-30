@@ -2,6 +2,15 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.7.0 – 30/11/2026
+
+- Lịch mổ dùng **AI (Groq)** để đọc thông minh hơn quy tắc từ khóa:
+  - **phân nhóm chuyên khoa** cho từng ca (mạch vành, van, u tim, động mạch cảnh, động mạch chủ, động mạch ngoại biên, tĩnh mạch, đường vào chạy thận, khác);
+  - **dịch tên phẫu thuật sang tiếng Anh** chuẩn cho sự kiện Google Calendar, thay cho cách ghép từng cụm từ hay ra "[translation unverified]".
+- Áp dụng cho cả nút ⟳ Add to Google Calendar và tab OR. Tab OR hiện thêm tên tiếng Anh dưới mỗi ca và ghi "grouped and translated by AI".
+- Chỉ gửi chẩn đoán và tên phẫu thuật; không đọc cột họ tên, và tên nếu lọt vẫn bị ẩn. Kết quả lưu trên máy nên ca trùng tên không gọi AI lại.
+- Không có khóa Groq hoặc AI lỗi (hết lượt miễn phí, mất mạng…) thì tự dùng quy tắc cũ; lịch vẫn tạo bình thường.
+
 ## 3.6.1 – 30/11/2026
 
 - Rounds dùng chung khóa Groq với app Vascular Flow (`vascular-patient-manage`, cùng tên miền theodore-ng.github.io): Rounds chưa có khóa thì tự lấy khóa đã nhập trong Vascular Flow trên cùng trình duyệt; lưu khóa trong Rounds cũng cập nhật cho Vascular Flow.

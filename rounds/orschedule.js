@@ -92,7 +92,7 @@ const ORS = (() => {
   const plural = n => (n === 1 ? "1 case" : `${n} cases`);
   function groups(ops) {
     const g = new Map();
-    for (const op of ops) { const s = classify(op.diagnosis, op.procedure); (g.get(s) || g.set(s, []).get(s)).push(op); }
+    for (const op of ops) { const s = op.group || classify(op.diagnosis, op.procedure); (g.get(s) || g.set(s, []).get(s)).push(op); }
     const key = s => { const o = g.get(s).map(x => parseInt(x.order, 10)).filter(Number.isFinite); return [o.length ? Math.min(...o) : Infinity, ORDER.includes(s) ? ORDER.indexOf(s) : ORDER.length]; };
     const order = [...g.keys()].sort((a, b) => { const x = key(a), y = key(b); return (x[0] - y[0]) || (x[1] - y[1]); });
     return order.map(s => [s, g.get(s)]);
@@ -103,7 +103,7 @@ const ORS = (() => {
     const lines = [];
     for (const [s, l] of gs) {
       lines.push(`${(LABELS[s] || s).toUpperCase()} — ${plural(l.length)}`);
-      for (const op of l) lines.push(`  • ${op.room ? "OR " + op.room : "OR n/a"} — ${op.position ? `Case ${op.position} of ${op.count}` : "Case"} — ${translate(op.procedure) || "(procedure not specified)"}`);
+      for (const op of l) lines.push(`  • ${op.room ? "OR " + op.room : "OR n/a"} — ${op.position ? `Case ${op.position} of ${op.count}` : "Case"} — ${op.en || translate(op.procedure) || "(procedure not specified)"}`);
       lines.push("");
     }
     lines.push(`Total: ${plural(total)}`);
@@ -127,7 +127,22 @@ const ORS = (() => {
   const nextDay = d => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); };
 
   /** Full run. opts: {token, calendarId, days, dryRun, readXlsx(bytes) → rows}. Returns one result per email. */
-  async function run({ token, calendarId = "primary", days = 2, dryRun = false, readXlsx }) {
+  /** Optional AI step: enrich(ops) → [{group, en}] per op (group ∈ ORDER or "Other", en = English procedure name).
+      Any failure falls back to the keyword rules, so the run never breaks because of the AI. */
+  async function enrichSafe(ops, enrich) {
+    if (!enrich || !ops.length) return ops;
+    try {
+      const r = await enrich(ops);
+      ops.forEach((op, i) => {
+        const x = r?.[i];
+        if (x && (ORDER.includes(x.group) || x.group === "Other")) op.group = x.group;
+        if (x?.en && x.en.trim()) op.en = x.en.trim();
+      });
+      ops.ai = true;
+    } catch (e) { ops.aiError = e.message || String(e); }
+    return ops;
+  }
+  async function run({ token, calendarId = "primary", days = 2, dryRun = false, readXlsx, enrich }) {
     const labels = (await api(token, `${GM}/labels`)).labels || [];
     let labelId = labels.find(l => l.name === LABEL)?.id;
     if (!labelId && !dryRun) labelId = (await api(token, `${GM}/labels`, { method: "POST", body: JSON.stringify({ name: LABEL, labelListVisibility: "labelHide" }) })).id;
@@ -149,12 +164,12 @@ const ORS = (() => {
         let ops = null;
         if (part?.body?.attachmentId) {
           const att = await api(token, `${GM}/messages/${id}/attachments/${part.body.attachmentId}`);
-          ops = parseRows(readXlsx(b64(att.data)));
+          ops = await enrichSafe(parseRows(readXlsx(b64(att.data))), enrich);
         }
         if (ops && ops.length) {
           const ev = await api(token, `${calBase}?singleEvents=true&timeMin=${res.date}T00:00:00%2B07:00&timeMax=${res.date}T23:59:59%2B07:00&fields=items(summary)`);
           const { title, description } = eventText(ops);
-          res.title = title; res.description = description; res.cases = ops.length; res.ops = ops;
+          res.title = title; res.description = description; res.cases = ops.length; res.ops = ops; res.ai = !!ops.ai; res.aiError = ops.aiError;
           if ((ev.items || []).some(e => (e.summary || "").startsWith(PREFIX))) res.status = "exists";
           else if (dryRun) res.status = "preview";
           else {
@@ -171,7 +186,7 @@ const ORS = (() => {
 
   /** The OR list for ONE day (date = "YYYY-MM-DD") for the OR tab: the newest email within `days` days with that date in its subject,
       labelled or not. Read-only: no label, no Calendar write. Returns {date, ops}, or null if there is no email yet. */
-  async function fetchDay({ token, date, readXlsx, days = 7 }) {
+  async function fetchDay({ token, date, readXlsx, days = 7, enrich }) {
     const after = Math.floor((Date.now() - days * 864e5) / 1000);
     const msgs = (await api(token, `${GM}/messages?q=${encodeURIComponent(`${EMAIL_QUERY} after:${after}`)}`)).messages || []; // newest first
     for (const { id } of msgs) {
@@ -184,10 +199,11 @@ const ORS = (() => {
       const part = flat.find(p => (p.filename || "").toLowerCase().endsWith(".xlsx") || (p.mimeType || "").includes("spreadsheet"));
       if (!part?.body?.attachmentId) continue;
       const att = await api(token, `${GM}/messages/${id}/attachments/${part.body.attachmentId}`);
-      return { date, ops: parseRows(readXlsx(b64(att.data))) };
+      const ops = await enrichSafe(parseRows(readXlsx(b64(att.data))), enrich);
+      return { date, ops, ai: !!ops.ai, aiError: ops.aiError };
     }
     return null;
   }
 
-  return { classify, translate, parseRows, eventText, opDate, run, fetchDay, LABELS, PREFIX };
+  return { classify, translate, parseRows, eventText, opDate, run, fetchDay, enrichSafe, LABELS, ORDER, PREFIX };
 })();

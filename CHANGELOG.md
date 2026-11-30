@@ -2,6 +2,12 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.4.1 – 30/11/2026
+
+- Đổi tên app **Case Summary → Rounds** (app giờ chủ yếu để đi buồng: bệnh nhân theo phòng/giường, lịch mổ, tóm tắt bệnh án). Đường dẫn `…/ttba/` giữ nguyên.
+- Trạng thái Claude / Google thành **biểu tượng kiểu icon app** nằm cùng hàng tên app: viền xanh là đang hoạt động, viền đỏ là chưa (chạm để vào Settings / đăng nhập Google).
+- Nút cập nhật lịch mổ lên Google Calendar chuyển từ đầu trang vào **tab OR** ("⟳ Add to Google Calendar"), kết quả hiện ngay dưới nút.
+
 ## 3.4.0 – 30/11/2026
 
 - Case Summary chia thành **4 tab**: **Ward** (sơ đồ phòng/giường) · **OR** (lịch mổ) · **Records** (ca chưa có giường, lưu trữ, ca mẫu) · **Settings**. Trang giường, trang ca và sơ đồ phòng có nút quay lại thay cho thanh tab.

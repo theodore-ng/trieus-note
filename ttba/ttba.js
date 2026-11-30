@@ -588,12 +588,13 @@ function orButton() {
   if (Or.st === 'run') return;
   googleSignIn(err => (err ? orShow(`<p class="flag">${esc(err)}</p>`) : orRun()));
 }
+// kết quả hiện ngay dưới nút trong tab OR (giữ lại khi tab vẽ lại)
 function orShow(html) {
-  let p = document.getElementById('orpop');
-  if (!p) { p = document.createElement('div'); p.id = 'orpop'; p.className = 'orpop card'; p.setAttribute('role', 'status'); document.body.append(p); }
-  p.innerHTML = `<div class="orpop-h"><b>OR schedule → Calendar</b><button type="button" class="linkbtn" aria-label="Close">✕</button></div>${html}`;
-  p.querySelector('.orpop-h button').onclick = () => p.remove();
+  Or.html = html;
+  const box = document.getElementById('orres');
+  if (box) box.innerHTML = html; else { const t = document.createElement('div'); t.innerHTML = html; toast(t.textContent); }
 }
+function orBtnState() { const b = document.getElementById('orsync'); if (b) { b.disabled = Or.st === 'run'; b.textContent = Or.st === 'run' ? 'Updating Calendar…' : '⟳ Add to Google Calendar'; } }
 
 // ---------- trạng thái tài khoản (biểu tượng ở header) ----------
 const Cred = {
@@ -612,13 +613,12 @@ const Cred = {
   google() { return !C.gClientId ? 'missing' : gOk() ? 'ok' : 'idle'; },
   paint() {
     const el = document.getElementById('creds'); if (!el) return;
-    const ic = (k, label, st, tip) => `<button type="button" class="cred ${st}" data-k="${k}" title="${esc(tip)}" aria-label="${esc(label + ': ' + tip)}"><i>${{ ok: '✓', bad: '✗', checking: '…' }[st] || '!'}</i>${label}</button>`;
+    // biểu tượng kiểu icon app: viền xanh = hoạt động, viền đỏ = chưa (đang kiểm tra = viền xám)
+    const GLYPH = { claude: '<svg viewBox="0 0 24 24" aria-hidden="true"><g stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M12 4.5v15M4.5 12h15M6.7 6.7l10.6 10.6M17.3 6.7 6.7 17.3"/></g></svg>', google: '<span aria-hidden="true">G</span>' };
+    const ic = (k, label, st, tip) => `<button type="button" class="appic ${k} ${st === 'ok' ? 'pass' : st === 'checking' ? 'chk' : 'fail'}" data-k="${k}" title="${esc(label + ': ' + tip)}" aria-label="${esc(label + ': ' + tip)}">${GLYPH[k]}</button>`;
     const g = this.google();
-    const orTip = Or.st === 'run' ? 'Updating…' : 'Update OR schedule → Calendar' + (C.orLast ? ` (last ${fmtTime(C.orLast)})` : '');
     el.innerHTML = ic('claude', 'Claude', this.claude, { ok: 'API key works', missing: 'No API key', checking: 'Checking key…', bad: this.claudeMsg }[this.claude])
-      + ic('google', 'Google', g === 'idle' ? 'warn' : g, { ok: 'Signed in', missing: 'Not set up', idle: 'Not signed in — tap to sign in' }[g])
-      + `<button type="button" class="cred sync ${Or.st}" data-k="or" title="${esc(orTip)}" aria-label="${esc(orTip)}"><i>⟳</i></button>`;
-    el.querySelector('[data-k="or"]').onclick = orButton;
+      + ic('google', 'Google', g, { ok: 'Signed in', missing: 'Not set up', idle: 'Not signed in — tap to sign in' }[g]);
     el.querySelector('[data-k="claude"]').onclick = () => go('cai-dat');
     el.querySelector('[data-k="google"]').onclick = () => (gOk() ? toast('Google: signed in') : googleSignIn(err => { if (err) toast(err); else { toast('Google: signed in'); this.paint(); } }));
     const b = document.getElementById('credmsg'); if (b) b.outerHTML = this.banner();
@@ -629,12 +629,12 @@ const Cred = {
     if (this.claude === 'bad') m.push(`<b>Claude:</b> ${esc(this.claudeMsg)} (<a href="#cai-dat">Settings</a>)`);
     const g = this.google();
     if (g === 'missing') m.push('<b>Google:</b> set up the Client ID in <a href="#cai-dat">Settings</a> for the OR schedule.');
-    if (g === 'idle') m.push('<b>Google:</b> not signed in — tap the Google icon at the top (needed for the OR schedule).');
+    if (g === 'idle') m.push('<b>Google:</b> not signed in — tap the <b>G</b> icon next to the app name (needed for the OR schedule).');
     return `<div id="credmsg">${m.length ? `<div class="notice small">${m.join('<br>')}</div>` : ''}</div>`;
   },
 };
 async function orRun() {
-  Or.st = 'run'; Cred.paint();
+  Or.st = 'run'; orBtnState();
   orShow('<p class="small muted">Checking Gmail for schedule emails…</p>');
   try {
     await loadScript(XLSX_URL);
@@ -649,9 +649,9 @@ async function orRun() {
       : `<p class="small muted">No new schedule emails in the last ${C.orDays || 2} days.</p>`);
   } catch (e) {
     Or.st = 'err';
-    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('ttba_gtok'); } catch {} orShow('<p class="flag">Google sign-in expired. Tap ⟳ again.</p>'); }
+    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('ttba_gtok'); } catch {} orShow('<p class="flag">Google sign-in expired. Tap the button again.</p>'); Cred.paint(); }
     else orShow(`<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.status === 404 ? 'Calendar not found — check the Calendar ID in Settings.' : e.message)}</p>`);
-  } finally { if (Or.st === 'run') Or.st = ''; Cred.paint(); }
+  } finally { if (Or.st === 'run') Or.st = ''; orBtnState(); }
 }
 
 // ---------- tab OR: lịch mổ hôm nay / ngày mai (chỉ khoa Pt tim, không tên bệnh nhân; lưu trên máy 7 ngày) ----------
@@ -682,7 +682,13 @@ function renderOR() {
     <h2>${esc(d.toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }))}</h2>
     <div id="orday">${hit ? orDayHtml(hit) : '<p class="empty">Not loaded yet.</p>'}</div>
     <button type="button" class="ghost" id="orload">${hit ? 'Reload from Gmail' : 'Load from Gmail'}</button>
-    <p class="small muted" style="margin:0">Read from the “lịch mổ” email for this date in your Gmail (Pt tim cases only, no patient names). Kept on this device for 7 days. To add it to Calendar, tap ⟳ at the top.</p>`;
+    <div class="card orcal">
+      <button type="button" id="orsync">⟳ Add to Google Calendar</button>
+      <div id="orres">${Or.html || (C.orLast ? `<p class="small muted">Last updated ${fmtTime(C.orLast)}</p>` : '')}</div>
+      <p class="small muted" style="margin:0">Adds one all-day event per operating day from new schedule emails (last ${C.orDays || 2} days, set in Settings).</p>
+    </div>
+    <p class="small muted" style="margin:0">Read from the “lịch mổ” email for this date in your Gmail (Pt tim cases only, no patient names). Kept on this device for 7 days.</p>`;
+  document.getElementById('orsync').onclick = orButton; orBtnState();
   wireTabs();
   $app.querySelectorAll('.daytabs [data-d]').forEach(b => (b.onclick = () => { orDay = +b.dataset.d; renderOR(); }));
   document.getElementById('orload').onclick = () => googleSignIn(err => (err ? (document.getElementById('orday').innerHTML = `<p class="flag">${esc(err)}</p>`) : orFetch(date)));
@@ -1268,7 +1274,7 @@ function renderSettings() {
     </div>
     <div class="set card">
       <h3 style="margin:0">OR schedule → Google Calendar</h3>
-      <p class="small" style="margin:0">The <b>⟳</b> button at the top (next to Claude / Google) reads schedule emails (“lịch mổ” with an .xlsx) in your Gmail, keeps the Pt tim cases and adds one all-day event per operating day to Google Calendar — the same format as the old operation-schedule GitHub Action. The spreadsheet is read in this browser only; the event has no patient names.</p>
+      <p class="small" style="margin:0">The <b>⟳ Add to Google Calendar</b> button in the OR tab reads schedule emails (“lịch mổ” with an .xlsx) in your Gmail, keeps the Pt tim cases and adds one all-day event per operating day to Google Calendar — the same format as the old operation-schedule GitHub Action. The spreadsheet is read in this browser only; the event has no patient names.</p>
       <label>Google OAuth Client ID
         <input id="gcid" autocomplete="off" spellcheck="false" placeholder="…apps.googleusercontent.com" value="${esc(C.gClientId)}">
       </label>

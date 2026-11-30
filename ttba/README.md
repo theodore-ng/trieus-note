@@ -1,4 +1,4 @@
-# Tóm tắt bệnh án (Case Summary)
+# Rounds (trước là Tóm tắt bệnh án / Case Summary)
 
 <img src="../logo.svg" width="48" alt="">
 
@@ -15,7 +15,7 @@ Bác sĩ đọc thông tin ca bệnh thành từng đoạn (không cần theo th
 - Màn chính: mỗi phòng là `details` thu gọn (trạng thái mở nhớ ở `trieusnote_ttba_open`), lưới giường; ca gắn giường bằng `c.loc = {room, bed}`; `c.todos`, `c.notes`, `c.discharge = {at, note}`, `c.archived` (+ `c.lastLoc`); `bn.khac` = bệnh nền khác (thẻ).
 - Trang giường `#g/<room>/<bed>`: lệnh tự nhiên (giọng nói/gõ) → `interpret()` gọi Claude với `CMD_SCHEMA` (admit, replace, discharge, update, clinical, todo, note; effort low) → xem trước, sửa → `applyActions()`. **Lệnh giường gửi cả họ tên cho Claude** (người dùng chọn 30/11/2026); bản tóm tắt (`buildPrompt`) vẫn không gửi họ tên.
 - Ca đang nằm giường không bị tự xóa sau N ngày; chỉ ca đã lưu trữ hoặc không có giường.
-- Biểu tượng Claude / Google / ⟳ (lịch mổ → Calendar, từ 3.4.0 thay cho nút lớn) ở header (`Cred`): Claude kiểm tra khóa bằng `models.retrieve` (nhớ trong sessionStorage theo khóa + model); Google xanh khi có token còn hạn (sessionStorage `ttba_gtok`).
+- Biểu tượng Claude / Google kiểu icon app cùng hàng tên app (`Cred`, từ 3.4.1; viền xanh = được, viền đỏ = chưa); nút lịch mổ → Calendar nằm trong tab OR (từ 3.4.1): Claude kiểm tra khóa bằng `models.retrieve` (nhớ trong sessionStorage theo khóa + model); Google xanh khi có token còn hạn (sessionStorage `ttba_gtok`).
 
 ## Cách dùng
 

@@ -801,19 +801,22 @@ For every item return:
   Venous (varicose veins, chronic venous insufficiency, venous ablation / EVLA, DVT),
   Vascular Access (AV fistula or graft for dialysis, dialysis catheter),
   Other (anything else).
-- en: the operation as a concise standard English surgical term, as a surgeon would write it on an OR list. Keep side (left / right), level, approach and graft type when stated. Do not add anything that is not stated. If proc is empty, return "".
+- dx_en: the diagnosis as a concise standard English clinical term, as it would appear on a vascular surgery problem list (e.g. "Chronic limb-threatening ischemia, right leg", "Infrarenal abdominal aortic aneurysm (6 cm)"). Keep side, artery / segment, grade or class (Rutherford, Fontaine, CEAP), size and symptoms when stated; use standard abbreviations only where usual. Do not add anything that is not stated. If dx is empty, return "".
+- en: the operation as a concise standard English surgical term, as a surgeon would write it on an OR list (e.g. "Right femoral-popliteal bypass with PTFE graft", "Left carotid endarterectomy", "EVAR"). Keep side (left / right), level, approach and graft type when stated. Do not add anything that is not stated. If proc is empty, return "".
+Patient names are never included; ignore any placeholder such as [ẩn].
 Return exactly one result per input item, with the same i.`;
 const OR_AI_SCHEMA = { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: {
-  i: { type: 'integer' }, group: { type: 'string', enum: [...ORS.ORDER, 'Other'] }, en: { type: 'string' },
+  i: { type: 'integer' }, group: { type: 'string', enum: [...ORS.ORDER, 'Other'] }, dx_en: { type: 'string' }, en: { type: 'string' },
 }, required: ['i', 'group', 'en'], additionalProperties: false } } }, required: ['items'], additionalProperties: false };
 const orKey = op => `${op.diagnosis || ''}␟${op.procedure || ''}`.normalize('NFC').toLowerCase();
 /** enrich() for orschedule.js: one Groq call for the texts not cached yet. Returns [{group, en}] aligned with ops. */
 async function orEnrich(ops) {
-  const todo = [...new Map(ops.filter(o => !orAiCache[orKey(o)]).map(o => [orKey(o), o])).values()];
+  const todo = [...new Map(ops.filter(o => orAiCache[orKey(o)]?.dx_en === undefined).map(o => [orKey(o), o])).values()]; // entries cached before 3.9.2 lack dx_en
   if (todo.length) {
-    const items = todo.map((o, i) => ({ i, dx: maskNames(o.diagnosis).text, proc: maskNames(o.procedure).text }));
+    const hide = (x, o) => maskNames(x, [o.name]).text.replace(/\[TÊN(?: MỚI| \d+)?\]/g, '[ẩn]'); // names never go to the AI
+    const items = todo.map((o, i) => ({ i, dx: hide(o.diagnosis, o), proc: hide(o.procedure, o) }));
     const { out } = await llmJSON({ name: 'or_list', system: OR_AI_SYSTEM, content: JSON.stringify(items), schema: OR_AI_SCHEMA, effort: 'low', max_tokens: 3000 });
-    out.items.forEach(x => { const o = todo[x.i]; if (o) orAiCache[orKey(o)] = { group: x.group, en: x.en }; });
+    out.items.forEach(x => { const o = todo[x.i]; if (o) orAiCache[orKey(o)] = { group: x.group, dx_en: x.dx_en, en: x.en }; });
     const keys = Object.keys(orAiCache); keys.slice(0, Math.max(0, keys.length - 500)).forEach(k => delete orAiCache[k]);
     try { localStorage.setItem(OR_AI_KEY, JSON.stringify(orAiCache)); } catch {}
   }
@@ -832,14 +835,20 @@ function orStore(date, ops, ai) {
   try { localStorage.setItem(OR_KEY, JSON.stringify(orCache)); } catch {}
 }
 let orDay = 0; // 0 = today, 1 = tomorrow
+// one block per case: order badge | name · age, Dx, Op (English from the AI, Vietnamese original as fallback), group tag
 function orDayHtml(hit) {
   if (!hit.ops.length) return '<p class="empty">No Pt tim cases on this day.</p>';
   const by = new Map();
   hit.ops.forEach(op => (by.get(op.room) || by.set(op.room, []).get(op.room)).push(op));
   const rooms = [...by].sort(([a], [b]) => String(a).localeCompare(String(b), 'vi', { numeric: true }));
-  return `<div class="orday">${rooms.map(([room, l]) => `<div class="card orroom"><b class="orrn">OR ${esc(room || 'n/a')}</b><ol>${l.sort((a, b) => (a.position ?? 99) - (b.position ?? 99)).map(op =>
-    `<li><span class="orpos" title="Order in this OR (all departments)">${op.position ? `${op.position}<small>/${op.count}</small>` : '–'}</span><div><b lang="vi">${esc(op.procedure || '(procedure not specified)')}</b>${op.diagnosis ? `<small lang="vi">${esc(op.diagnosis)}</small>` : ''}${op.en ? `<small class="oren">${esc(op.en)}</small>` : ''}<span class="tags"><em class="tag">${esc(ORS.LABELS[op.group || ORS.classify(op.diagnosis, op.procedure)] || 'Other')}</em></span></div></li>`).join('')}</ol></div>`).join('')}</div>
-    <p class="small muted" style="margin:0">${hit.ops.length} case${hit.ops.length > 1 ? 's' : ''} · ${rooms.length} OR${rooms.length > 1 ? 's' : ''} · loaded ${fmtTime(hit.at)}${hit.ai ? ' · grouped and translated by AI' : ''}</p>`;
+  const line = (lab, en, vi) => (en || vi) ? `<p class="orl"><i>${lab}</i><span${en ? '' : ' lang="vi"'}>${esc(en || vi)}</span></p>` : '';
+  const orig = op => (op.dx_en || op.en) ? `<div class="orvi" lang="vi" hidden>${op.diagnosis ? `<p><i>CĐ</i>${esc(op.diagnosis)}</p>` : ''}${op.procedure ? `<p><i>PT</i>${esc(op.procedure)}</p>` : ''}</div>` : '';
+  return `<div class="orday">${rooms.map(([room, l]) => `<section class="card orroom"><header><b>OR ${esc(room || 'n/a')}</b><small>${l.length} case${l.length > 1 ? 's' : ''}</small></header><ol>${l.sort((a, b) => (a.position ?? 99) - (b.position ?? 99)).map(op =>
+    `<li><span class="orpos" title="Order in this OR (all departments)"><b>${op.position || '–'}</b><small>${op.count ? 'of ' + op.count : ''}</small></span><div class="orcase">
+      <p class="orname">${op.name ? `<b>${esc(op.name)}</b>` : '<b class="muted">Name not in sheet</b>'}${op.age ? `<small>${esc(op.age)} y</small>` : ''}</p>
+      ${line('Dx', op.dx_en, op.diagnosis)}${line('Op', op.en, op.procedure || '(procedure not specified)')}${orig(op)}
+      <span class="tags"><em class="tag">${esc(ORS.LABELS[op.group || ORS.classify(op.diagnosis, op.procedure)] || 'Other')}</em></span></div></li>`).join('')}</ol></section>`).join('')}</div>
+    <p class="small muted" style="margin:0">${hit.ops.length} case${hit.ops.length > 1 ? 's' : ''} · ${rooms.length} OR${rooms.length > 1 ? 's' : ''} · loaded ${fmtTime(hit.at)}${hit.ai ? ' · English by AI — tap a case to see the Vietnamese original' : ''}</p>`;
 }
 function renderOR() {
   const d = new Date(); d.setDate(d.getDate() + orDay);
@@ -854,9 +863,10 @@ function renderOR() {
       <div id="orres">${Or.html || (C.orLast ? `<p class="small muted">Last updated ${fmtTime(C.orLast)}</p>` : '')}</div>
       <p class="small muted" style="margin:0">Adds one all-day event per operating day from new schedule emails (last ${C.orDays || 2} days, set in Settings).</p>
     </div>
-    <p class="small muted" style="margin:0">Read from the “lịch mổ” email for this date in your Gmail (Pt tim cases only, no patient names). Kept on this device for 7 days.</p>`;
+    <p class="small muted" style="margin:0">Read from the “lịch mổ” email for this date in your Gmail (Pt tim cases only). Patient names stay on this device: only the diagnosis and operation text (names removed) go to the AI, and Calendar events have no names. Kept on this device for 7 days.</p>`;
   document.getElementById('orsync').onclick = orButton; orBtnState();
   wireTabs();
+  $app.querySelectorAll('.orroom li').forEach(li => { const v = li.querySelector('.orvi'); if (v) li.onclick = () => (v.hidden = !v.hidden); });
   $app.querySelectorAll('.daytabs [data-d]').forEach(b => (b.onclick = () => { orDay = +b.dataset.d; renderOR(); }));
   document.getElementById('orload').onclick = () => googleSignIn(err => (err ? (document.getElementById('orday').innerHTML = `<p class="flag">${esc(err)}</p>`) : orFetch(date)));
   if (!hit && gOk()) orFetch(date);

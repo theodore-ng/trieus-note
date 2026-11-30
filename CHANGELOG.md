@@ -2,6 +2,16 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.9.2 – 30/11/2026
+
+- **Tab OR** trình bày lại cho đều:
+  - mỗi phòng mổ có tiêu đề riêng và số ca;
+  - mỗi ca có ô số thứ tự cố định ("1 of 3"), rồi **họ tên · tuổi**, dòng **Dx** (chẩn đoán) và dòng **Op** (phẫu thuật), cuối cùng là thẻ nhóm.
+- **Chẩn đoán và phẫu thuật bằng tiếng Anh chuẩn chuyên ngành** do AI viết, ví dụ "Symptomatic left internal carotid artery stenosis (80%)" / "Left carotid endarterectomy". Chạm vào ca để xem bản gốc tiếng Việt.
+- **Đọc thêm cột họ tên và tuổi / năm sinh** từ file lịch mổ (năm sinh được đổi ra tuổi):
+  - họ tên chỉ hiện trên máy này, không gửi cho AI (bị ẩn trước khi gửi);
+  - sự kiện Google Calendar vẫn không có tên.
+
 ## 3.9.1 – 30/11/2026
 
 - Khung chạm giữ bệnh nhân (màn Ward) có thêm nút **Delete patient**: hỏi xác nhận rồi xóa hẳn ca bệnh, kể cả trên Supabase nếu đã đồng bộ; giường trở thành giường trống. Dùng khi thử nghiệm.

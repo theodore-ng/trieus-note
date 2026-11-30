@@ -225,15 +225,6 @@ details.room > summary > span:first-child { flex: 1; }
 .apptabs { grid-template-columns: repeat(4, 1fr); }
 .daytabs { grid-template-columns: repeat(2, 1fr); }
 .orday { display: grid; gap: 10px; }
-.orroom { display: grid; gap: 6px; padding: 12px 14px; }
-.orrn { font-size: 15.5px; }
-.orroom ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.orroom li { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 8px; align-items: start; padding-top: 8px; border-top: 1px dashed var(--line); }
-.orroom li:first-child { border-top: 0; padding-top: 0; }
-.orroom li b { font-weight: 600; font-size: 14.5px; display: block; overflow-wrap: anywhere; }
-.orroom li small { display: block; color: var(--muted); font-size: 13px; }
-.orpos { font: 600 18px var(--serif, inherit); color: var(--accent); text-align: center; }
-.orpos small { font-size: 12px; color: var(--muted); }
 
 /* Claude / Google app-style icons, on the app-name row */
 header .headin { flex-wrap: nowrap; }
@@ -248,7 +239,6 @@ header .headin { flex-wrap: nowrap; }
 .appic.google span { font: 700 19px/1 Arial, sans-serif; color: #4285f4; }
 .orcal { display: grid; gap: 8px; padding: 12px; }
 #orsync:disabled { opacity: .7; }
-.orroom li small.oren { font-style: italic; }
 .btnlink { display: inline-flex; align-items: center; height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; color: var(--accent); text-decoration: none; font-weight: 600; font-size: 15px; background: var(--card); }
 .keyhelp { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
 .keyhelp summary { cursor: pointer; }
@@ -306,3 +296,27 @@ details.room > .cases { padding: 0 10px 10px; }
 .qe-in > b { font: 600 17px var(--serif, serif); }
 .qe-in input, .qe-in select { width: 100%; }
 @media (min-width: 680px) { .qe { align-items: center; } }
+
+/* OR tab: even case blocks */
+.orroom { display: grid; gap: 0; padding: 0; overflow: hidden; }
+.orroom header { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 14px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.orroom header b { font: 600 17px var(--serif, serif); }
+.orroom header small { color: var(--muted); font-size: 12.5px; }
+.orroom ol { list-style: none; margin: 0; padding: 0; }
+.orroom li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.orroom li:first-child { border-top: 0; }
+.orpos { display: grid; align-content: center; justify-items: center; width: 44px; height: 44px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.orpos b { font: 700 18px/1 var(--serif, serif); color: var(--accent); }
+.orpos small { font-size: 10.5px; color: var(--muted); line-height: 1.2; }
+.orcase { display: grid; gap: 4px; min-width: 0; }
+.orcase p { margin: 0; }
+.orname { display: flex; align-items: baseline; gap: 6px; }
+.orname b { font-size: 15.5px; font-weight: 600; overflow-wrap: anywhere; }
+.orname small { flex: none; color: var(--muted); font-size: 12.5px; }
+.orl { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 6px; font-size: 14px; line-height: 1.4; }
+.orl i { font-style: normal; font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: .03em; padding-top: 2px; }
+.orcase .tags { margin-top: 2px; }
+.orvi { display: grid; gap: 2px; padding: 6px 8px; border-radius: 8px; background: var(--bg); font-size: 13px; color: var(--muted); }
+.orvi p { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 6px; }
+.orvi i { font-style: normal; font-size: 11px; font-weight: 700; }
+.orroom li:has(.orvi) { cursor: pointer; }

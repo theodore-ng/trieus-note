@@ -8,7 +8,11 @@ const ORS = (() => {
   const EMAIL_QUERY = "has:attachment filename:.xlsx subject:lịch mổ";
   const LABEL = "schedule-processed";
   const PREFIX = "OR Schedule";
-  const COLS = { order: "STT", room: "PMO", dept: "KHOA", diagnosis: "CHẨN ĐOÁN", procedure: "PP PHẨU THUẬT" }; // only the needed columns (patient names are never read)
+  const COLS = { order: "STT", room: "PMO", dept: "KHOA", diagnosis: "CHẨN ĐOÁN", procedure: "PP PHẨU THUẬT" };
+  // Patient name / age columns (header wording varies). They are shown in the OR tab on this device only:
+  // never sent to the AI and never written to Google Calendar (eventText does not use them).
+  const NAME_HEAD = /^(họ (và )?tên( bệnh nhân| người bệnh)?|tên (bệnh nhân|người bệnh)|bệnh nhân|người bệnh)$/;
+  const AGE_HEAD = /^(tuổi|năm sinh|ns|ngày sinh)$/;
   const DATE_RE = /NGÀ[YY]\s+(\d{2})[./](\d{2})[./](\d{4})/i;
 
   // ---- grouping + translation (same as subspecialty.py) ----
@@ -65,6 +69,8 @@ const ORS = (() => {
   }
 
   // ---- sheet parsing (array of rows, each an array of cell strings) — same logic as schedule_parser.py ----
+  // "72" → "72"; a birth year or date (1954, 12/03/1954) → age this year
+  const ageOf = v => { const y = /(19|20)\d{2}/.exec(v || "")?.[0]; return y ? String(new Date().getFullYear() - +y) : /^\d{1,3}$/.test(v || "") ? v : ""; };
   function parseRows(rows) {
     const norm = v => (v == null ? "" : String(v).trim());
     // header row: the first row containing both KHOA and STT (row 5 in the sample file)
@@ -73,6 +79,7 @@ const ORS = (() => {
     const head = rows[hi].map(c => norm(c).toLowerCase());
     const col = Object.fromEntries(Object.entries(COLS).map(([k, n]) => [k, head.indexOf(n.toLowerCase())]));
     if (col.dept < 0) throw new Error("KHOA column not found");
+    col.name = head.findIndex(h => NAME_HEAD.test(h)); col.age = head.findIndex(h => AGE_HEAD.test(h));
     const data = rows.slice(hi + 1).map((r, i) => ({ i, get: k => (col[k] >= 0 ? norm((r || [])[col[k]]) : "") }));
     // order within an OR is computed over the WHOLE sheet (departments share ORs), before filtering by department
     const pos = new Map(), byRoom = new Map();
@@ -84,6 +91,7 @@ const ORS = (() => {
     }
     return data.filter(d => d.get("dept").toLowerCase().includes(DEPARTMENT)).map(d => ({
       order: d.get("order"), room: d.get("room"), diagnosis: d.get("diagnosis"), procedure: d.get("procedure"),
+      name: d.get("name"), age: ageOf(d.get("age")),
       position: pos.get(d.i)?.[0] ?? null, count: pos.get(d.i)?.[1] ?? null,
     }));
   }
@@ -137,6 +145,7 @@ const ORS = (() => {
         const x = r?.[i];
         if (x && (ORDER.includes(x.group) || x.group === "Other")) op.group = x.group;
         if (x?.en && x.en.trim()) op.en = x.en.trim();
+        if (x?.dx_en && x.dx_en.trim()) op.dx_en = x.dx_en.trim();
       });
       ops.ai = true;
     } catch (e) { ops.aiError = e.message || String(e); }

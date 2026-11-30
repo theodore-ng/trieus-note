@@ -191,17 +191,6 @@ details.room > summary::before { content: '▸'; color: var(--muted); margin-rig
 details.room[open] > summary::before { transform: rotate(90deg); }
 details.room > summary > span:first-child { flex: 1; }
 .occ { font-size: 12.5px; font-weight: 600; color: var(--muted); background: #ece4d3; border-radius: 99px; padding: 2px 9px; }
-details.room > .beds, details.room > .cases { padding: 0 10px 10px; }
-.beds { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
-.bed { display: grid; gap: 3px; align-content: start; text-align: left; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; min-height: 84px; font-weight: 400; font-size: 14px; }
-.bed b { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-.bed small { color: var(--muted); font-size: 12.5px; }
-.bed .bno { font-size: 11.5px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .03em; }
-.bed.free { border-style: dashed; background: transparent; color: var(--muted); }
-.bed.dc { border-color: #9cc39a; }
-.bed .tags { margin-top: 2px; }
-.btodo, .bnote { margin: 2px 0 0; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.4; }
-.bnote { color: #6b3d12; }
 .tag.dc { background: #e0ebdc; color: #2f6b38; }
 .tag.oth { background: #ece4d3; color: var(--ink); font-weight: 500; }
 .room-ed { display: grid; grid-template-columns: 70px minmax(0, 1fr) 64px 36px; gap: 6px; align-items: end; padding-bottom: 8px; border-bottom: 1px dashed var(--line); margin-bottom: 8px; }
@@ -224,9 +213,6 @@ details.room > .beds, details.room > .cases { padding: 0 10px 10px; }
 
 /* main tabs, bed rows */
 .apptabs { margin-bottom: 2px; }
-.brow { padding: 0 10px 10px; display: grid; gap: 4px; }
-.brow .beds { padding: 0; }
-.rlab { font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
 .room-hd, .room-ed { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 36px 36px; gap: 6px; align-items: center; }
 .room-hd { padding-bottom: 4px; }
 .room-hd span:first-child { padding-left: 2px; }
@@ -248,10 +234,6 @@ details.room > .beds, details.room > .cases { padding: 0 10px 10px; }
 .orroom li small { display: block; color: var(--muted); font-size: 13px; }
 .orpos { font: 600 18px var(--serif, inherit); color: var(--accent); text-align: center; }
 .orpos small { font-size: 12px; color: var(--muted); }
-.beds { grid-template-columns: repeat(auto-fill, minmax(min(130px, 40%), 1fr)); }
-.brow .beds { grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); gap: 6px; }
-.brow .bed { padding: 8px; font-size: 13px; }
-.brow .bed b { font-size: 14px; }
 
 /* Claude / Google app-style icons, on the app-name row */
 header .headin { flex-wrap: nowrap; }
@@ -271,3 +253,48 @@ header .headin { flex-wrap: nowrap; }
 .keyhelp { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
 .keyhelp summary { cursor: pointer; }
 .keyhelp ol { padding-left: 18px; line-height: 1.55; margin: 6px 0; }
+
+/* ward: one line per bed, rows side by side on wide screens */
+details.room > .cases { padding: 0 10px 10px; }
+.rrows { display: grid; gap: 4px; padding: 0 10px 8px; }
+@media (min-width: 680px) { .rrows.two { grid-template-columns: 1fr 1fr; gap: 14px; } }
+.rlab { display: block; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; padding: 6px 2px 2px; }
+.beds { display: grid; }
+.bed { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; min-height: 48px; padding: 7px 4px; text-align: left; background: none; color: var(--ink); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; font-weight: 400; box-shadow: none; }
+.beds .bed:last-child { border-bottom: 0; }
+.bed:active { background: var(--bg); }
+.bno { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--bg); border: 1px solid var(--line); font: 700 13px/1 var(--sans, sans-serif); color: var(--accent); }
+.bmain { display: grid; gap: 3px; min-width: 0; }
+.bname { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.bname b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bname small { flex: none; color: var(--muted); font-size: 12.5px; }
+.bed .tags { margin: 0; flex-wrap: nowrap; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
+.bed .tag { font-size: 11px; padding: 1px 6px; }
+.bed.free .bno { background: none; border-style: dashed; color: var(--muted); }
+.bed.free .bmain { color: var(--muted); font-size: 13.5px; }
+.bed.free { min-height: 40px; }
+.bed.dc .bname b { color: var(--muted); }
+.bflags { display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--muted); }
+.bflags i { font-style: normal; font-weight: 600; }
+.bflags .nt { color: #6b3d12; }
+.dcpill { font-style: normal; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: #e0ebdc; color: #2f6b38; }
+
+/* bed page: case summary sheet */
+.sheet { display: grid; gap: 0; padding: 14px; }
+.sheet-h { display: grid; gap: 4px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.sheet-h > div { display: grid; }
+.sheet-h b { font: 600 19px/1.25 var(--serif, serif); }
+.sheet-h small { color: var(--muted); font-size: 13.5px; }
+.sheet-h .tags { margin-top: 2px; }
+.sheet .dcline { margin: 8px 0 0; }
+.sheet-t { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 14px 0 4px; }
+.sheet-t b { font: 600 16px var(--serif, serif); }
+.sx { padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.sx:last-child { border-bottom: 0; }
+.sx h4 { margin: 0 0 3px; font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.sx > div { font-size: 14.5px; line-height: 1.5; }
+.sx .gap { height: 18px; border-bottom: 1px dotted #cfc4ae; margin: 0 0 4px; }
+.sx[data-k] { cursor: pointer; }
+.sx.todo, .sx.note { border-bottom: 1px solid var(--line); }
+.sx.loose ul { margin: 0; padding-left: 16px; font-size: 14px; line-height: 1.5; }
+.sheet-act { margin-top: -4px; }

@@ -799,14 +799,16 @@ function newCase(loc) {
 }
 function archiveCase(c) { c.archived = Date.now(); c.lastLoc = c.loc; c.loc = null; touch(c); }
 const caseBtn = c => `<button class="case" type="button" data-id="${c.id}"><b>${esc(caseName(c))}</b><span>${esc(caseSub(c)) || '—'}</span><i><span class="st ${c.status}">${STATUS[c.status]}</span></i>${tagsHtml(c)}</button>`;
+// one line per bed: number · name, age/sex, tags on one line · counters (open to-dos ☐, notes ⚠, DC)
 function bedHtml(r, b) {
   const c = bedCase(r.id, b);
-  if (!c) return `<button type="button" class="bed free" data-r="${r.id}" data-b="${b}"><span class="bno">Bed ${b}</span><span class="muted">Empty</span></button>`;
-  const pt = patientOf(c), todo = (c.todos || []).filter(t => !t.done), notes = c.notes || [];
-  return `<button type="button" class="bed${c.discharge ? ' dc' : ''}" data-r="${r.id}" data-b="${b}"><span class="bno">Bed ${b}</span>
-    <b>${esc(caseName(c))}</b><small>${esc([pt.tuoi && pt.tuoi + ' y', pt.gioi && (pt.gioi === 'nu' ? 'F' : 'M')].filter(Boolean).join(' · '))}</small>${tagsHtml(c)}
-    ${todo.length ? `<ul class="btodo">${todo.slice(0, 3).map(t => `<li>☐ ${esc(t.text)}</li>`).join('')}${todo.length > 3 ? `<li class="muted">+${todo.length - 3} more</li>` : ''}</ul>` : ''}
-    ${notes.length ? `<ul class="bnote">${notes.slice(-2).map(n => `<li>⚠ ${esc(n.text)}</li>`).join('')}</ul>` : ''}</button>`;
+  if (!c) return `<button type="button" class="bed free" data-r="${r.id}" data-b="${b}"><span class="bno">${b}</span><span class="bmain">Empty</span></button>`;
+  const pt = patientOf(c), todo = (c.todos || []).filter(t => !t.done).length, notes = (c.notes || []).length;
+  const tags = caseTags(c).filter(([k]) => k !== 'dc');
+  const meta = [pt.tuoi, pt.gioi && (pt.gioi === 'nu' ? 'F' : 'M')].filter(Boolean).join(' ');
+  return `<button type="button" class="bed${c.discharge ? ' dc' : ''}" data-r="${r.id}" data-b="${b}"><span class="bno">${b}</span>
+    <span class="bmain"><span class="bname"><b>${esc(caseName(c))}</b>${meta ? `<small>${esc(meta)}</small>` : ''}</span>${tags.length ? `<span class="tags">${tags.map(([k, l]) => `<em class="tag ${k}">${esc(l)}</em>`).join('')}</span>` : ''}</span>
+    <span class="bflags">${c.discharge ? '<em class="dcpill" title="Discharged">DC</em>' : ''}${todo ? `<i title="Open to-dos">☐${todo}</i>` : ''}${notes ? `<i class="nt" title="Notes">⚠${notes}</i>` : ''}</span></button>`;
 }
 function renderWard() {
   const rooms = S.ward.rooms;
@@ -818,7 +820,7 @@ function renderWard() {
       const rs = rowsOf(r); let k = 0;
       const row = n => Array.from({ length: n }, () => bedHtml(r, ++k)).join('');
       return `<details class="room" data-r="${r.id}"${openRooms[r.id] === false ? '' : ' open'}><summary><span><b>Room ${esc(r.no)}</b></span><span class="occ">${n}/${r.beds}</span></summary>
-        ${rs.length > 1 ? rs.map((x, i) => `<div class="brow"><span class="rlab">Row ${i + 1}</span><div class="beds" style="--n:${Math.min(x, 3)}">${row(x)}</div></div>`).join('') : `<div class="beds">${row(rs[0])}</div>`}</details>`;
+        <div class="rrows${rs.length > 1 ? ' two' : ''}">${rs.map((x, i) => `<div class="brow">${rs.length > 1 ? `<span class="rlab">Row ${i + 1}</span>` : ''}<div class="beds">${row(x)}</div></div>`).join('')}</div></details>`;
     }).join('') : '<div class="notice"><b>Set up your ward:</b> tap <b>+ Set up rooms</b> and say or type the layout, e.g. “Phòng 201 đến 205, mỗi phòng 6 giường chia 2 dãy”. Then tap a bed and speak, e.g. “Giường này có bệnh nhân mới, tên …, 68 tuổi”.</div>'}
     <button class="ghost" type="button" id="editrooms">${rooms.length ? 'Edit ward layout' : '+ Set up rooms'}</button>
     ${loose.length ? `<p class="small muted" style="margin:0">${loose.length} active case${loose.length > 1 ? 's' : ''} without a bed — see <a href="#records">Records</a>.</p>` : ''}`;
@@ -917,7 +919,23 @@ function renderLayout() {
   draw();
 }
 
-// --- bed page: patient details + natural-language voice commands ---
+// Case summary sheet (bed page): the template sections in order; missing sections are left blank.
+function summaryHtml(c) {
+  const pt = patientOf(c), e = egfr(pt), f = c.form || {}, loose = (c.segs || []).filter(x => x.text.trim() && (!c.meta || c.segs.indexOf(x) >= (c.meta.segCount || 0)));
+  const who = [pt.gioi && (pt.gioi === 'nu' ? 'Female' : 'Male'), pt.tuoi && pt.tuoi + ' y', pt.can_nang && pt.can_nang + ' kg', e != null && `eGFR ${Math.round(e)}`].filter(Boolean).join(' · ');
+  const sec = (title, body, key) => `<section class="sx${body ? '' : ' blank'}"${key ? ` data-k="${key}"` : ''}><h4>${title}</h4>${body ? `<div lang="vi">${body}</div>` : '<div class="gap"></div>'}</section>`;
+  const txt = v => (v || '').trim() ? esc(v.trim()).replace(/\n/g, '<br>') : '';
+  return `<div class="card sheet">
+    <div class="sheet-h"><div><b>${esc(caseName(c))}</b><small>${esc(who) || '—'}</small></div>${tagsHtml(c)}</div>
+    ${c.discharge ? `<p class="dcline">Discharged ${dmy(c.discharge.at)}${c.discharge.note ? ' — ' + esc(c.discharge.note) : ''} <button type="button" class="linkbtn" id="undc">undo</button></p>` : ''}
+    ${(c.todos || []).length ? `<div class="sx todo"><h4>To do</h4><ul class="todos">${c.todos.map(t => `<li class="${t.done ? 'done' : ''}"><label><input type="checkbox" data-t="${t.id}"${t.done ? ' checked' : ''}> ${esc(t.text)}</label><button type="button" class="linkbtn" data-dt="${t.id}" aria-label="Delete">✕</button></li>`).join('')}</ul></div>` : ''}
+    ${(c.notes || []).length ? `<div class="sx note"><h4>Notes</h4><ul class="todos">${c.notes.map(n => `<li><span>⚠ ${esc(n.text)} <small class="muted">${dmy(n.at)}</small></span><button type="button" class="linkbtn" data-dn="${n.id}" aria-label="Delete">✕</button></li>`).join('')}</ul></div>` : ''}
+    <div class="sheet-t"><b>Case summary</b>${c.form ? `<small class="muted">organised ${c.meta?.at ? fmtTime(c.meta.at) : ''}</small>` : '<small class="muted">not organised yet</small>'}</div>
+    ${FIELDS.filter(([k]) => k !== 'nguoi_benh').map(([k, , , t]) => sec(esc(t), txt(f[k]), k)).join('')}
+    ${loose.length ? `<div class="sx loose"><h4>Dictated, not organised yet (${loose.length})</h4><ul>${loose.map(x => `<li lang="vi">${x.topic ? `<em class="tag">${esc(TOPIC_EN[x.topic])}</em> ` : ''}${esc(x.text.trim())}</li>`).join('')}</ul></div>` : ''}
+  </div>`;
+}
+// --- bed page: case summary + natural-language voice commands ---
 const CMD_TYPES = { admit: 'Admit new patient', replace: 'Replace patient (current → archive)', discharge: 'Discharge', update: 'Update patient info', clinical: 'Add to medical record', todo: 'To do', note: 'Note / caution' };
 const CMD_SCHEMA = { type: 'object', properties: {
   hieu: { type: 'string' },
@@ -995,16 +1013,10 @@ function renderBed(rid, b) {
   let pending = null;
   const draw = () => {
     const cur = bedCase(rid, b), pt = cur && patientOf(cur);
-    $app.innerHTML = `<div class="row"><button class="back" type="button" id="back">‹ Ward</button></div>
+    $app.innerHTML = `<div class="row" style="justify-content:space-between"><button class="back" type="button" id="back">‹ Ward</button>${cur ? '<button class="back" type="button" id="tocmd">🎤 Command ↓</button>' : ''}</div>
       <h2>Room ${esc(r.no)} · Bed ${b}</h2>
-      ${cur ? `<div class="card bedpt">
-        <div class="pt-sum"><b>${esc(caseName(cur))}</b><small>${esc([pt.tuoi && pt.tuoi + ' y', pt.gioi && (pt.gioi === 'nu' ? 'female' : 'male'), pt.can_nang && pt.can_nang + ' kg'].filter(Boolean).join(' · ')) || '—'}</small></div>
-        ${tagsHtml(cur)}
-        ${cur.discharge ? `<p class="dcline">Discharged ${dmy(cur.discharge.at)}${cur.discharge.note ? ' — ' + esc(cur.discharge.note) : ''} <button type="button" class="linkbtn" id="undc">undo</button></p>` : ''}
-        ${(cur.todos || []).length ? `<div><b class="small">To do</b><ul class="todos">${cur.todos.map(t => `<li class="${t.done ? 'done' : ''}"><label><input type="checkbox" data-t="${t.id}"${t.done ? ' checked' : ''}> ${esc(t.text)}</label><button type="button" class="linkbtn" data-dt="${t.id}" aria-label="Delete">✕</button></li>`).join('')}</ul></div>` : ''}
-        ${(cur.notes || []).length ? `<div><b class="small">Notes</b><ul class="todos">${cur.notes.map(n => `<li><span>⚠ ${esc(n.text)} <small class="muted">${dmy(n.at)}</small></span><button type="button" class="linkbtn" data-dn="${n.id}" aria-label="Delete">✕</button></li>`).join('')}</ul></div>` : ''}
-        <div class="row"><button type="button" class="grow" id="open">Open record →</button>${cur.discharge ? '' : '<button type="button" class="ghost" id="dc">Discharge</button>'}<button type="button" class="ghost" id="arch">Archive</button></div>
-      </div>` : `<div class="card bedpt"><p class="muted" style="margin:0">Empty bed.</p><button type="button" class="ghost" id="manual">Admit manually</button></div>`}
+      ${cur ? `${summaryHtml(cur)}
+      <div class="row sheet-act"><button type="button" class="grow" id="open">${cur.form ? 'Edit summary →' : 'Open record →'}</button>${cur.discharge ? '' : '<button type="button" class="ghost" id="dc">Discharge</button>'}<button type="button" class="ghost" id="arch">Archive</button></div>` : `<div class="card bedpt"><p class="muted" style="margin:0">Empty bed.</p><button type="button" class="ghost" id="manual">Admit manually</button></div>`}
       <div class="card cmd">
         <b>Speak or type a command</b>
         <textarea id="cmdtxt" rows="3" placeholder="“Giường này có bệnh nhân mới, tên Nguyễn Văn A, 68 tuổi, đái tháo đường” · “Bệnh nhân xuất viện hôm nay” · “Loét gót chân phải 2 cm, nhiễm trùng” · “Hôm nay cần làm siêu âm Doppler”"></textarea>
@@ -1013,8 +1025,10 @@ function renderBed(rid, b) {
       </div>
       <div id="cmdprev"></div>`;
     document.getElementById('back').onclick = () => go('');
+    document.getElementById('tocmd')?.addEventListener('click', () => { const t = document.getElementById('cmdtxt'); t.scrollIntoView({ block: 'center', behavior: 'smooth' }); t.focus({ preventScroll: true }); });
     if (cur) {
       document.getElementById('open').onclick = () => go('case/' + cur.id);
+      $app.querySelectorAll('.sheet .sx[data-k]').forEach(x => (x.onclick = () => go(`case/${cur.id}/${cur.form ? 'review' : 'record'}`)));
       document.getElementById('dc')?.addEventListener('click', () => { cur.discharge = { at: Date.now(), note: '' }; touch(cur); draw(); });
       document.getElementById('undc')?.addEventListener('click', () => { delete cur.discharge; touch(cur); draw(); });
       document.getElementById('arch').onclick = () => { if (confirm(`Move ${caseName(cur)} to the archive and free this bed?`)) { archiveCase(cur); draw(); } };

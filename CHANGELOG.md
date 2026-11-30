@@ -2,6 +2,19 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.8.0 – 30/11/2026
+
+- **Màn Ward gọn lại:**
+  - mỗi giường là **một dòng**: số giường trong vòng tròn, họ tên, tuổi/giới, các thẻ trên một dòng;
+  - bên phải là số việc cần làm ☐, số lưu ý ⚠ và nhãn DC khi đã xuất viện; giường trống chỉ một dòng nhạt;
+  - trên màn rộng, hai dãy của một phòng nằm cạnh nhau.
+  - Hết lỗi chữ / thẻ bị cắt và trang tràn ngang trên iPhone.
+- **Mở một bệnh nhân = tờ tóm tắt bệnh án:**
+  - đầu tờ: họ tên, giới · tuổi · cân nặng · eGFR, các thẻ, việc cần làm và lưu ý;
+  - sau đó lần lượt các mục của mẫu (lý do vào viện, bệnh sử, tiền sử, khám, chỉ số mạch máu, cận lâm sàng, chẩn đoán, điều trị, tình trạng, hướng tiếp); **mục chưa có thì để dòng trống**;
+  - các đoạn đã đọc mà chưa sắp xếp hiện riêng ở cuối;
+  - chạm vào một mục để sửa; nút **🎤 Command ↓** nhảy xuống ô lệnh giọng nói.
+
 ## 3.7.1 – 30/11/2026
 
 - Rounds › Settings:

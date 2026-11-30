@@ -1,8 +1,10 @@
-/* Tóm tắt bệnh án (TTBA) — ghi bằng giọng nói trên iPhone, Claude sắp xếp vào mẫu.
-   - Giọng nói → chữ: Web Speech API của Safari (vi-VN); không có thì gõ / dùng mic bàn phím iOS.
-   - Chữ → mẫu: Claude (Anthropic SDK, gọi thẳng từ trình duyệt bằng khóa lưu trên máy), đầu ra JSON theo schema.
-   - Dữ liệu: localStorage của máy (bản làm việc, dùng được khi mất mạng); đã đăng nhập Trieu's Note thì đồng bộ
-     Supabase bảng ttba_cases (RLS theo người dùng). Khóa API và cài đặt chỉ ở từng máy. */
+/* Rounds — ward rounds on iPhone: patients by room/bed, today's OR list, dictated case summaries.
+   - Speech → text: Safari's Web Speech API (vi-VN); otherwise type or use the iOS keyboard mic.
+   - Text → form: Claude (Anthropic SDK, called directly from the browser with a key stored on the device), JSON-schema output.
+   - Data: the device's localStorage (working copy, works offline); when signed in to Trieu's Note it syncs to
+     the Supabase table ttba_cases (per-user RLS). The API key and settings stay on each device.
+   Storage keys, the ttba_cases table and patient field names (c.bn.ten, tuoi…) keep their original names on purpose:
+   renaming them would orphan saved data. */
 (() => {
 'use strict';
 
@@ -13,9 +15,9 @@ const MODELS = [
   ['claude-sonnet-5-5', 'Claude Sonnet 5.5 — faster, cheaper', 2, 10],
   ['claude-haiku-5-5', 'Claude Haiku 5.5 — cheapest', 0.1, 0.5],
 ];
-const USD_VND = 26000; // chỉ để ước tính chi phí hiển thị
+const USD_VND = 26000; // only for the displayed cost estimate
 
-// Mẫu chung: [khóa, tên mục tiếng Việt (bản xuất), gợi ý TV, tên mục tiếng Anh (giao diện), gợi ý tiếng Anh]
+// Summary template: [key, Vietnamese title (export), Vietnamese hint, English title (UI), English hint]
 const FIELDS = [
   ['nguoi_benh', 'Người bệnh (ẩn danh)', 'Giới, tuổi, khoa/phòng; không ghi họ tên, số hồ sơ', 'Patient (anonymised)', 'Sex, age, ward/room; no name or record number'],
   ['ngay_vao_vien', 'Ngày vào viện', '', 'Admission date', ''],
@@ -32,7 +34,7 @@ const FIELDS = [
   ['huong_tiep', 'Hướng điều trị và chế độ tiếp theo', '', 'Plan and follow-up', ''],
 ];
 const FKEYS = FIELDS.map(f => f[0]);
-// [khóa, tên tiếng Việt (gửi Claude), nhãn tiếng Anh (giao diện)]
+// [key, Vietnamese name (sent to Claude), English label (UI)]
 const TOPICS = [['', 'Tự do', 'Free'], ['benh_su', 'Bệnh sử', 'History'], ['tien_su', 'Tiền sử', 'Past hx'], ['kham', 'Khám', 'Exam'], ['mach_mau', 'Mạch máu', 'Vascular'], ['cls', 'CLS', 'Labs/imaging'], ['cd', 'Chẩn đoán', 'Diagnosis'], ['dieu_tri', 'Điều trị', 'Treatment'], ['ra_vien', 'Ra viện', 'Discharge']];
 const TOPIC_NAME = Object.fromEntries(TOPICS.map(([k, v]) => [k, v])), TOPIC_EN = Object.fromEntries(TOPICS.map(([k, , e]) => [k, e]));
 const DEFAULT_GLOSSARY = `# One per line: as heard (Vietnamese) = standard spelling; lines starting with # are ignored
@@ -68,28 +70,28 @@ Quy tắc:
 - "benh_nen" (để app gắn thẻ): dai_thao_duong = true nếu có đái tháo đường; bmv_can_thiep = true nếu có bệnh mạch vành mạn đã can thiệp (đặt stent / PCI hoặc mổ bắc cầu CABG); creatinin_umol_l = giá trị creatinin máu gần nhất đổi ra µmol/L, chỉ ghi số (vd "160"), "" nếu không có.
 - Viết từng mục thành câu/gạch đầu dòng ngắn, mỗi ý một dòng (dùng "- " đầu dòng khi liệt kê).`;
 
-// ---------- lưu trữ ----------
+// ---------- storage ----------
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Could not save: browser storage is full or blocked'); } Sync.soon(); };
 const saveCfg = () => { try { localStorage.setItem(CFG, JSON.stringify(C)); } catch {} };
 const S = load(KEY, { cases: [] });
 const C = Object.assign({ key: '', model: MODELS[0][0], glossary: DEFAULT_GLOSSARY, keepDays: 30, gClientId: '', gCalendarId: 'primary', orDays: 2 }, load(CFG, {}));
-// OAuth Client ID (loại Web application, origin https://theodore-ng.github.io) — không phải bí mật; máy nào chưa nhập thì dùng mặc định này
+// OAuth Client ID (Web application, origin https://theodore-ng.github.io) — not a secret; used when a device has none set
 const DEFAULT_GCID = '170903685009-9c8ajtomrp6j4ac3tdb4vuc4qe48sfmt.apps.googleusercontent.com';
 if (!C.gClientId) C.gClientId = DEFAULT_GCID;
 S.gone ||= [];
-S.ward ||= { rooms: [], updated: 0 }; // phòng của khoa: [{id, no, name, beds}] // mã ca đã xóa trên máy này nhưng chưa xóa được trên Supabase (mất mạng)
-// tự xóa ca cũ
+S.ward ||= { rooms: [], updated: 0 }; // ward rooms: [{id, no, rows, beds}]; S.gone = case ids deleted here but not yet on Supabase (offline)
+// auto-delete old cases
 const expired = () => {
   if (!(C.keepDays > 0)) return;
   const lim = Date.now() - C.keepDays * 864e5;
-  S.cases.filter(c => c.updated < lim && (c.archived || !c.loc)).forEach(c => forget(c.id)); // BN đang nằm giường không tự xóa
+  S.cases.filter(c => c.updated < lim && (c.archived || !c.loc)).forEach(c => forget(c.id)); // patients still in a bed are never auto-deleted
 };
 
-/* ---------- đồng bộ Supabase (bảng ttba_cases: id, user_id, data jsonb, updated_at) ----------
-   Mỗi ca một dòng, data = cả ca. Ca mới nhất (updated) thắng. Ca đã từng đồng bộ (_s) mà trên Supabase không còn
-   = đã xóa ở máy khác → xóa ở máy này. Ca mẫu (demo) không đồng bộ. */
-const WARD_ID = '__ward'; // dòng đặc biệt trong ttba_cases giữ danh sách phòng
+/* ---------- Supabase sync (table ttba_cases: id, user_id, data jsonb, updated_at) ----------
+   One row per case, data = the whole case. The most recently updated copy wins. A case that was synced before (_s)
+   but is no longer on Supabase was deleted on another device → delete it here. Sample (demo) cases never sync. */
+const WARD_ID = '__ward'; // special ttba_cases row holding the room list
 const Sync = {
   sb: typeof TN !== 'undefined' ? TN.sb : null, user: null, state: 'off', err: '', snap: {}, timer: 0, busy: null,
   body: c => { const { _s, ...rest } = c; return JSON.stringify(rest); },
@@ -117,9 +119,9 @@ const Sync = {
         const out = [];
         for (const c of S.cases) {
           const r = remote.get(c.id);
-          if (c.demo || (!r && !c._s)) out.push(c);            // ca mẫu, ca mới chưa đẩy lên
+          if (c.demo || (!r && !c._s)) out.push(c);            // sample case, or new case not pushed yet
           else if (r) out.push(r.updated > c.updated ? { ...r, _s: 1 } : c);
-          // còn lại: đã đồng bộ nhưng Supabase không còn → đã xóa ở máy khác
+          // otherwise: synced before but gone from Supabase → deleted on another device
         }
         for (const [id, r] of remote) if (!local.has(id) && !S.gone.includes(id)) out.push({ ...r, _s: 1 });
         S.cases = out;
@@ -161,7 +163,7 @@ const Sync = {
     const b = document.getElementById('syncst'); if (b) b.outerHTML = syncLine();
   },
 };
-/** Xóa ca trên máy; ca đã đồng bộ thì xóa cả trên Supabase (mất mạng thì nhớ để xóa sau). */
+/** Delete a case on this device, and on Supabase if it was synced (remembered for later when offline). */
 function forget(id) {
   const c = caseById(id); if (!c) return;
   S.cases = S.cases.filter(x => x !== c);
@@ -174,7 +176,7 @@ function syncLine() {
   return `<span id="syncst">${t}</span>`;
 }
 
-// ---------- tiện ích ----------
+// ---------- helpers ----------
 const $app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -187,7 +189,7 @@ const touch = c => { c.updated = Date.now(); save(); };
 const STATUS = { draft: 'Recording', review: 'To review', done: 'Exported' };
 function autosize(t) { t.style.height = 'auto'; t.style.height = Math.max(t.scrollHeight + 2, 48) + 'px'; }
 
-// ---------- giọng nói (Web Speech API, vi-VN) ----------
+// ---------- dictation (Web Speech API, vi-VN) ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const Dict = {
   rec: null, active: false, finalText: '', onUpdate: null, lock: null, started: 0,
@@ -217,7 +219,7 @@ const Dict = {
       const msg = { 'not-allowed': 'Microphone / speech recognition not allowed (Settings › Safari › Microphone).', 'service-not-allowed': 'Speech recognition is off on this iPhone (Settings › Siri / Dictation).', network: 'Network lost during speech recognition.', 'language-not-supported': 'This device does not support Vietnamese speech recognition.' }[e.error] || 'Speech recognition error: ' + e.error;
       toast(msg); this.onUpdate?.(this.finalText, '', true);
     };
-    // iOS hay tự dừng sau khoảng lặng: tự bật lại khi người dùng chưa bấm dừng
+    // iOS often stops after a silence: restart unless the user pressed stop
     r.onend = () => { if (this.active) { try { r.start(); } catch { this._run(); } } };
     this.rec = r;
     try { r.start(); } catch (err) { this.active = false; toast('Could not start the microphone: ' + err.message); }
@@ -249,14 +251,14 @@ function buildPrompt(c) {
   const segs = c.segs.filter(s => s.text.trim()).map((s, i) => `[Đoạn ${i + 1}${s.topic ? ' · chủ đề: ' + TOPIC_NAME[s.topic] : ''}]\n${s.text.trim()}`).join('\n\n');
   const g = glossaryText();
   const cur = c.form ? JSON.stringify(Object.fromEntries(FKEYS.map(k => [k, c.form[k] || ''])), null, 1) : '';
-  const b = bnOf(c), e = egfr(b);
+  const b = patientOf(c), e = egfr(b);
   const info = [b.gioi && (b.gioi === 'nu' ? 'nữ' : 'nam'), b.tuoi && b.tuoi + ' tuổi', b.phong && 'phòng ' + b.phong, b.can_nang && b.can_nang + ' kg',
     b.dtd && 'đái tháo đường', b.bmv && 'bệnh mạch vành mạn đã can thiệp', b.creat && `creatinin ${b.creat} µmol/L`, b.khac?.length && 'bệnh nền khác: ' + b.khac.join(', '), e != null && `eGFR ${Math.round(e)} (${ckdG(e)})`].filter(Boolean).join(', ');
   return (info ? `Thông tin bác sĩ đã nhập (không gồm họ tên): ${info}\n\n` : '') + (g ? `Từ điển cá nhân của bác sĩ (cách đọc = cách viết):\n${g}\n\n` : '')
     + (cur ? `Bản hiện tại (bác sĩ đã duyệt/sửa, giữ nguyên và bổ sung):\n${cur}\n\n` : '')
     + `Các đoạn bác sĩ đọc:\n${segs}`;
 }
-/** Gọi Claude, đầu ra JSON theo schema. */
+/** Call Claude with JSON-schema output. */
 async function claudeJSON({ system, content, schema, effort = 'medium', max_tokens = 16000 }) {
   const params = {
     model: C.model, max_tokens, system,
@@ -264,10 +266,10 @@ async function claudeJSON({ system, content, schema, effort = 'medium', max_toke
     output_config: { effort, format: { type: 'json_schema', schema } },
   };
   let res;
-  if (window.__TTBA_MOCK__) res = await window.__TTBA_MOCK__(params); // chỉ dùng khi kiểm thử
+  if (window.__TTBA_MOCK__) res = await window.__TTBA_MOCK__(params); // tests only
   else {
     const cl = await claude();
-    // Opus / Sonnet: khi bị bộ lọc an toàn từ chối, API tự chạy lại trên model dự phòng
+    // Opus / Sonnet: if a safety filter declines, the API retries on a fallback model
     res = C.model.startsWith('claude-haiku') ? await cl.messages.create(params)
       : await cl.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
   }
@@ -294,19 +296,19 @@ function apiError(e) {
   return e?.message || String(e);
 }
 
-// ---------- kiểm tra thông tin định danh trước khi gửi ----------
+// ---------- check for identifying information before sending ----------
 function idRisks(c) {
   const txt = c.segs.map(s => s.text).join('\n'), hits = [];
   if (/(họ tên|họ và tên|tên là|tên bệnh nhân|bệnh nhân tên)/i.test(txt)) hits.push('mentions the patient\'s name');
-  const ten = bnOf(c).ten.trim().toLowerCase();
+  const ten = patientOf(c).ten.trim().toLowerCase();
   if (ten.length > 3 && txt.toLowerCase().includes(ten)) hits.push('contains the patient\'s full name');
   if (/(?<!\d)(0\d{9}|\d{12})(?!\d)/.test(txt.replace(/[\s.]/g, ''))) hits.push('contains a number that looks like a phone / ID number');
   if (/(số hồ sơ|mã bệnh án|mã y tế|số vào viện|số căn cước|cccd)/i.test(txt)) hits.push('mentions a record / ID number');
   return hits;
 }
 
-// ---------- định tuyến ----------
-// vẽ lại sau khi đồng bộ, trừ khi đang ghi âm hay đang gõ
+// ---------- routing ----------
+// re-render after a sync, unless recording or typing
 function quietRoute() { if (!Dict.active && !document.querySelector('#cmdprev .cmdprev') && !document.activeElement?.matches('textarea, input, select') && !document.querySelector('.busy')) route(); }
 function route() {
   if (Dict.active) Dict.stop(true);
@@ -315,7 +317,7 @@ function route() {
   if (h === 'settings') return renderSettings();
   if (h === 'records') return renderRecords();
   if (h === 'or') return renderOR();
-  if (h === 'layout') return renderRooms();
+  if (h === 'layout') return renderLayout();
   const g = h.match(/^bed\/([^/]+)\/(\d+)$/);
   if (g && roomById(g[1])) return renderBed(g[1], +g[2]);
   const m = h.match(/^case\/([^/]+)(?:\/(record|review|heparin|export))?$/);
@@ -324,11 +326,11 @@ function route() {
 }
 window.addEventListener('hashchange', route);
 const go = h => { if (location.hash === '#' + h) route(); else location.hash = h; };
-// tab chính của app (chỉ ở các trang gốc; trang giường / ca / sơ đồ phòng có nút quay lại)
+// main app tabs (top-level pages only; bed / case / layout pages have a back button)
 const APP_TABS = [['', 'Ward'], ['or', 'OR'], ['records', 'Records'], ['settings', 'Settings']];
 const appTabs = cur => `<div class="tabs apptabs" role="tablist">${APP_TABS.map(([h, l]) => `<button type="button" role="tab" data-h="${h}" aria-selected="${h === cur}">${l}</button>`).join('')}</div>`;
 const wireTabs = () => $app.querySelectorAll('.apptabs [data-h]').forEach(b => (b.onclick = () => go(b.dataset.h)));
-// nút 🎤 dùng chung: bấm để nói, bấm lại để dừng; chữ nối vào ô $t
+// shared 🎤 button: tap to speak, tap again to stop; text is appended to $t
 function wireMic($mic, $t) {
   if (!$mic) return;
   $mic.onclick = async () => {
@@ -341,7 +343,7 @@ function wireMic($mic, $t) {
 const micText = $t => { if (Dict.active) { const add = Dict.stop(); document.querySelectorAll('.on').forEach(x => { x.classList.remove('on'); x.textContent = '🎤 Speak'; }); if (add) $t.value = ($t.value.trim() ? $t.value.trim() + ' ' : '') + add; } return $t.value.trim(); };
 function busyBox(msg) { const b = document.createElement('div'); b.className = 'busy'; b.innerHTML = `<div><div class="spin"></div><p>${msg}</p></div>`; document.body.append(b); return b; }
 
-// Ca mẫu (bệnh nhân giả, đã sắp xếp sẵn) để xem giao diện — không gọi API
+// Sample case (fake patient, already organised) to preview the UI — no API call
 function demoCase() {
   const t = Date.now(), seg = (topic, text, dur, ago) => ({ id: uid(), at: t - ago * 60000, topic, text, dur });
   return {
@@ -388,11 +390,11 @@ function demoCase() {
   };
 }
 
-// ---------- thông tin người bệnh (c.bn) — họ tên chỉ lưu trên máy / Supabase, KHÔNG gửi cho Claude ----------
-const BN_DEF = { ten: '', tuoi: '', gioi: '', phong: '', can_nang: '', dtd: false, bmv: false, creat: '' };
-const bnOf = c => Object.assign({}, BN_DEF, c.bn || {});
+// ---------- patient details (c.bn) — the name stays on the device / Supabase and is NOT sent to Claude for summaries ----------
+const PATIENT_DEF = { ten: '', tuoi: '', gioi: '', phong: '', can_nang: '', dtd: false, bmv: false, creat: '' };
+const patientOf = c => Object.assign({}, PATIENT_DEF, c.bn || {});
 const numv = x => { const n = parseFloat(String(x ?? '').replace(',', '.')); return Number.isFinite(n) ? n : null; };
-/** eGFR theo CKD-EPI 2021 (không hệ số chủng tộc); creatinin µmol/L. Cần tuổi + giới. */
+/** eGFR by CKD-EPI 2021 (race-free); creatinine in µmol/L. Needs age + sex. */
 function egfr(b) {
   const cr = numv(b.creat), age = numv(b.tuoi);
   if (cr == null || cr <= 0 || age == null || !b.gioi) return null;
@@ -400,11 +402,11 @@ function egfr(b) {
   return 142 * Math.min(s, 1) ** a * Math.max(s, 1) ** -1.2 * 0.9938 ** age * (f ? 1.012 : 1);
 }
 const ckdG = e => (e >= 90 ? 'G1' : e >= 60 ? 'G2' : e >= 45 ? 'G3a' : e >= 30 ? 'G3b' : e >= 15 ? 'G4' : 'G5');
-const caseName = c => bnOf(c).ten.trim() || c.label || 'Unnamed case';
-function caseSub(c) { const b = bnOf(c); return [b.tuoi && `${b.tuoi} y`, c.loc ? `Room ${roomById(c.loc.room)?.no || b.phong} · Bed ${c.loc.bed}` : b.phong && `Room ${b.phong}`, c.archived && `archived ${dmy(c.archived)}`].filter(Boolean).join(' · '); }
-/** Thẻ hiện ở danh sách: phân độ PAD + bệnh nền ảnh hưởng điều trị. */
+const caseName = c => patientOf(c).ten.trim() || c.label || 'Unnamed case';
+function caseSub(c) { const b = patientOf(c); return [b.tuoi && `${b.tuoi} y`, c.loc ? `Room ${roomById(c.loc.room)?.no || b.phong} · Bed ${c.loc.bed}` : b.phong && `Room ${b.phong}`, c.archived && `archived ${dmy(c.archived)}`].filter(Boolean).join(' · '); }
+/** Tags shown on cards: PAD stage + comorbidities that affect treatment. */
 function caseTags(c) {
-  const b = bnOf(c), t = [];
+  const b = patientOf(c), t = [];
   if (c.discharge) t.push(['dc', 'Discharged ' + dmy(c.discharge.at)]);
   if (c.pad?.sym && typeof PAD !== 'undefined') t.push(['pad', padCalc({ ...PAD_DEF, ...c.pad }).short]);
   if (b.dtd) t.push(['dtd', 'Diabetes']);
@@ -415,48 +417,48 @@ function caseTags(c) {
   return t;
 }
 const tagsHtml = c => { const t = caseTags(c); return t.length ? `<span class="tags">${t.map(([k, l]) => `<em class="tag ${k}">${esc(l)}</em>`).join('')}</span>` : ''; };
-function bnBlock(c) {
-  const b = bnOf(c), e = egfr(b);
-  const tx = (k, l, ph, type = 'text', extra = '') => `<label class="bn-f">${l}<input name="${k}" type="${type}" value="${esc(b[k])}" placeholder="${ph}" ${extra}></label>`;
-  return `<details class="bn"${b.ten ? '' : ' open'}>
-    <summary><span class="bn-s"><b>${esc(caseName(c))}</b><small>${esc(caseSub(c)) || 'Tap to enter name, age, room'}</small></span>${tagsHtml(c)}</summary>
-    <form class="bn-form" autocomplete="off" onsubmit="return false">
+function patientForm(c) {
+  const b = patientOf(c), e = egfr(b);
+  const tx = (k, l, ph, type = 'text', extra = '') => `<label class="lbl">${l}<input name="${k}" type="${type}" value="${esc(b[k])}" placeholder="${ph}" ${extra}></label>`;
+  return `<details class="pt"${b.ten ? '' : ' open'}>
+    <summary><span class="pt-sum"><b>${esc(caseName(c))}</b><small>${esc(caseSub(c)) || 'Tap to enter name, age, room'}</small></span>${tagsHtml(c)}</summary>
+    <form class="pt-form" autocomplete="off" onsubmit="return false">
       ${tx('ten', 'Full name', 'Kept on device, never sent to Claude', 'text', 'class="wide-in"')}
-      <div class="bn-row">${tx('tuoi', 'Age', '68', 'number', 'inputmode="numeric" min="0" max="120"')}
-        <label class="bn-f">Sex<select name="gioi"><option value=""${!b.gioi ? ' selected' : ''}>—</option><option value="nam"${b.gioi === 'nam' ? ' selected' : ''}>Male</option><option value="nu"${b.gioi === 'nu' ? ' selected' : ''}>Female</option></select></label>
+      <div class="frow">${tx('tuoi', 'Age', '68', 'number', 'inputmode="numeric" min="0" max="120"')}
+        <label class="lbl">Sex<select name="gioi"><option value=""${!b.gioi ? ' selected' : ''}>—</option><option value="nam"${b.gioi === 'nam' ? ' selected' : ''}>Male</option><option value="nu"${b.gioi === 'nu' ? ' selected' : ''}>Female</option></select></label>
         ${tx('phong', 'Room', '12')}${tx('can_nang', 'Weight (kg)', '60', 'number', 'inputmode="decimal" min="0" step="0.1"')}</div>
-      <div class="bn-chk"><label><input type="checkbox" name="dtd"${b.dtd ? ' checked' : ''}> Diabetes mellitus</label>
+      <div class="pt-chk"><label><input type="checkbox" name="dtd"${b.dtd ? ' checked' : ''}> Diabetes mellitus</label>
         <label><input type="checkbox" name="bmv"${b.bmv ? ' checked' : ''}> Chronic coronary artery disease, revascularised (PCI / CABG)</label></div>
-      <label class="bn-f">Other comorbidities<input name="khac" value="${esc((b.khac || []).join(', '))}" placeholder="e.g. Hypertension, Heart failure"></label>
-      <div class="bn-row">${tx('creat', 'Creatinine (µmol/L)', '90', 'number', 'inputmode="decimal" min="0" step="1"')}
-        <p class="bn-egfr">${e != null ? `eGFR <b>${Math.round(e)}</b> mL/min/1.73 m² · <b>${ckdG(e)}</b>` : 'eGFR: enter creatinine, age, sex'}</p></div>
+      <label class="lbl">Other comorbidities<input name="khac" value="${esc((b.khac || []).join(', '))}" placeholder="e.g. Hypertension, Heart failure"></label>
+      <div class="frow">${tx('creat', 'Creatinine (µmol/L)', '90', 'number', 'inputmode="decimal" min="0" step="1"')}
+        <p class="pt-egfr">${e != null ? `eGFR <b>${Math.round(e)}</b> mL/min/1.73 m² · <b>${ckdG(e)}</b>` : 'eGFR: enter creatinine, age, sex'}</p></div>
       <p class="small muted" style="margin:0">eGFR by CKD-EPI 2021; the "CKD" tag shows when eGFR &lt; 60 (G3a–G5). Comorbidities and creatinine are filled in automatically when Claude organises the case (if dictated); you can edit them.</p>
     </form>
   </details>`;
 }
-function wireBn(c, root) {
-  const fm = root.querySelector('.bn-form');
+function wirePatientForm(c, root) {
+  const fm = root.querySelector('.pt-form');
   const upd = () => {
-    const fd = new FormData(fm), b = bnOf(c);
+    const fd = new FormData(fm), b = patientOf(c);
     for (const k of ['ten', 'tuoi', 'gioi', 'phong', 'can_nang', 'creat']) b[k] = String(fd.get(k) ?? '').trim();
     b.dtd = fd.has('dtd'); b.bmv = fd.has('bmv');
     b.khac = String(fd.get('khac') || '').split(/[,;]/).map(x => x.trim()).filter(Boolean);
     c.bn = b;
     const e = egfr(b);
-    root.querySelector('.bn-egfr').innerHTML = e != null ? `eGFR <b>${Math.round(e)}</b> mL/min/1.73 m² · <b>${ckdG(e)}</b>` : 'eGFR: enter creatinine, age, sex';
-    root.querySelector('summary').innerHTML = `<span class="bn-s"><b>${esc(caseName(c))}</b><small>${esc(caseSub(c)) || 'Tap to enter name, age, room'}</small></span>${tagsHtml(c)}`;
+    root.querySelector('.pt-egfr').innerHTML = e != null ? `eGFR <b>${Math.round(e)}</b> mL/min/1.73 m² · <b>${ckdG(e)}</b>` : 'eGFR: enter creatinine, age, sex';
+    root.querySelector('summary').innerHTML = `<span class="pt-sum"><b>${esc(caseName(c))}</b><small>${esc(caseSub(c)) || 'Tap to enter name, age, room'}</small></span>${tagsHtml(c)}`;
   };
   fm.addEventListener('input', upd);
   fm.addEventListener('change', () => { upd(); touch(c); });
 }
 
-// ---------- Heparin (logic ở heparin.js, bản chuyển từ scripts/heparin/*.ts — Dager 2018, ASHP) ----------
+// ---------- Heparin (logic in heparin.js, ported from scripts/heparin/*.ts — Dager 2018, ASHP) ----------
 const HEP_VI = { vte: 'VTE (huyết khối TM sâu / thuyên tắc phổi)', stemi_rtpa: 'NMCT ST chênh lên + rt-PA liều đầy đủ', stemi_combo_rtpa: 'NMCT ST chênh lên + rt-PA phối hợp', nstemi_ua: 'NMCT không ST chênh lên / đau thắt ngực không ổn định', pci_with_gp: 'PCI có thuốc ức chế GP IIb/IIIa', pci_without_gp: 'PCI không có GP IIb/IIIa' };
 const HEP_DEF = { proto: 'vte', iu: '25000', ml: '50', rate: '', aptt: '' };
-const vn = (x, d = 1) => Number(x).toLocaleString('vi-VN', { maximumFractionDigits: d }); // dòng chèn vào bản tóm tắt (tiếng Việt)
-const en = (x, d = 1) => Number(x).toLocaleString('en-US', { maximumFractionDigits: d }); // giao diện
+const vn = (x, d = 1) => Number(x).toLocaleString('vi-VN', { maximumFractionDigits: d }); // lines inserted into the (Vietnamese) summary
+const en = (x, d = 1) => Number(x).toLocaleString('en-US', { maximumFractionDigits: d }); // UI
 function hepCalc(c) {
-  const h = Object.assign({}, HEP_DEF, c.hep || {}), p = HEP.getProtocol(h.proto), w = numv(bnOf(c).can_nang);
+  const h = Object.assign({}, HEP_DEF, c.hep || {}), p = HEP.getProtocol(h.proto), w = numv(patientOf(c).can_nang);
   const iu = numv(h.iu), ml = numv(h.ml), conc = iu > 0 && ml > 0 ? iu / ml : null;
   const r = { h, p, w, conc, init: null, adj: null };
   if (!(w > 0) || !p.calculable || !conc) return r;
@@ -483,36 +485,36 @@ function paneHeparin(c, $p) {
   const band = b => (b.noChange ? 'No change' : [b.bolusPerKg > 0 && `bolus ${b.bolusPerKg} IU/kg${b.bolusMaxIu ? ` (max ${en(b.bolusMaxIu, 0)})` : ''}`, b.holdOneHour && 'hold 1 hr', `${b.ratePerKg > 0 ? 'increase' : 'decrease'} ${Math.abs(b.ratePerKg)} IU/kg/hr`].filter(Boolean).join(', '));
   const ins = k => `<div class="row"><button type="button" class="grow" data-ins="${k}">Insert into Treatment</button><button type="button" class="ghost" data-cp="${k}">Copy</button></div>`;
   let L = {};
-  // phần tĩnh (ô nhập giữ nguyên khi gõ, để bàn phím iPhone không bị đóng)
+  // static part (inputs are kept while typing so the iPhone keyboard stays open)
   const build = () => {
     const r = hepCalc(c), { h, p } = r, adv = h.proto !== 'vte';
     $p.innerHTML = `
       <div class="notice"><b>${esc(p.name)} protocol</b>${p.calculable ? ` — bolus ${p.bolusPerKg} IU/kg${p.bolusMaxIu ? ` (max ${en(p.bolusMaxIu, 0)} IU)` : ''}, infusion ${p.infusionPerKgHr} IU/kg/hr${p.infusionMaxIuPerHr ? ` (max ${en(p.infusionMaxIuPerHr, 0)} IU/hr)` : ''}, target aPTT ${p.targetAPTT.low}–${p.targetAPTT.high} sec` : ' — monitored by ACT, no aPTT adjustment'}. Per Dager 2018 (ASHP). Verify doses before administration; institutional protocol takes precedence.${adv ? ' <button type="button" class="linkbtn" id="tovte">Back to VTE protocol</button>' : ''}</div>
       <form class="card hp hp-in" autocomplete="off" onsubmit="return false">
-        <div class="bn-row">
-          <label class="bn-f">Weight (kg)<input name="w" type="number" inputmode="decimal" min="0" step="0.1" value="${esc(bnOf(c).can_nang)}" placeholder="60"></label>
-          ${p.calculable ? `<label class="bn-f">Heparin (IU)<input name="iu" type="number" inputmode="numeric" min="0" value="${esc(h.iu)}"></label>
-          <label class="bn-f">Diluted in (mL)<input name="ml" type="number" inputmode="decimal" min="0" value="${esc(h.ml)}"></label>` : ''}
+        <div class="frow">
+          <label class="lbl">Weight (kg)<input name="w" type="number" inputmode="decimal" min="0" step="0.1" value="${esc(patientOf(c).can_nang)}" placeholder="60"></label>
+          ${p.calculable ? `<label class="lbl">Heparin (IU)<input name="iu" type="number" inputmode="numeric" min="0" value="${esc(h.iu)}"></label>
+          <label class="lbl">Diluted in (mL)<input name="ml" type="number" inputmode="decimal" min="0" value="${esc(h.ml)}"></label>` : ''}
         </div>
         <div id="hpconc" class="small muted"></div>
       </form>
       ${!p.calculable ? `<div class="card hp"><h3>Bolus dose</h3><div id="hpact"></div><p class="small">ACT target: ${esc(p.actTargetLabel)}</p><p class="small muted">${esc(p.notes)}</p></div>` : `
       <div class="card hp"><h3>Initial dose</h3><div id="hpinit"></div>${ins('init')}</div>
       <div class="card hp"><h3>aPTT adjustment</h3>
-        <form class="bn-row" autocomplete="off" onsubmit="return false">
-          <label class="bn-f">Current rate (mL/hr)<input name="rate" type="number" inputmode="decimal" min="0" step="0.1" value="${esc(h.rate)}"></label>
-          <label class="bn-f">aPTT (sec)<input name="aptt" type="number" inputmode="decimal" min="0" step="1" value="${esc(h.aptt)}" placeholder="75"></label>
+        <form class="frow" autocomplete="off" onsubmit="return false">
+          <label class="lbl">Current rate (mL/hr)<input name="rate" type="number" inputmode="decimal" min="0" step="0.1" value="${esc(h.rate)}"></label>
+          <label class="lbl">aPTT (sec)<input name="aptt" type="number" inputmode="decimal" min="0" step="1" value="${esc(h.aptt)}" placeholder="75"></label>
         </form>
         <div id="hpadj"></div>${ins('adj')}
         <table class="hp-tab"><tr><th>aPTT (sec)</th><th>Action</th></tr>${p.apttBands.map(b => `<tr class="${b.noChange ? 'ok' : b.holdOneHour || b.from === 0 ? 'hi' : ''}"><td>${HEP.formatBandRange(b)}</td><td>${band(b)}</td></tr>`).join('')}</table>
       </div>`}
       <details class="card hp-adv"${adv ? ' open' : ''}><summary>Advanced: other protocols (cardiac, PCI)</summary>
-        <label class="bn-f">Protocol<select id="proto">${HEP.PROTOCOLS.map(x => `<option value="${x.id}"${x.id === p.id ? ' selected' : ''}>${esc(x.name)}${x.calculable ? '' : ' · ACT'}</option>`).join('')}</select></label>
+        <label class="lbl">Protocol<select id="proto">${HEP.PROTOCOLS.map(x => `<option value="${x.id}"${x.id === p.id ? ' selected' : ''}>${esc(x.name)}${x.calculable ? '' : ' · ACT'}</option>`).join('')}</select></label>
         <p class="small muted">${esc(p.notes)} <i>(${esc(p.citation)})</i></p>
         <details><summary class="small">References (${HEP.REFERENCES.length})</summary><ol class="small">${HEP.REFERENCES.map(x => `<li>${esc(x.title)}. <span class="muted">${esc(x.source)}, ${x.year}.</span> <a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">link</a></li>`).join('')}</ol></details>
       </details>`;
     $p.querySelectorAll('input[name]').forEach(el => {
-      el.addEventListener('input', () => { if (el.name === 'w') c.bn = { ...bnOf(c), can_nang: el.value.trim() }; else hset({ [el.name]: el.value.trim() }); upd(); });
+      el.addEventListener('input', () => { if (el.name === 'w') c.bn = { ...patientOf(c), can_nang: el.value.trim() }; else hset({ [el.name]: el.value.trim() }); upd(); });
       el.addEventListener('change', () => touch(c));
     });
     const setProto = id => { hset({ proto: id, rate: '', aptt: '' }); touch(c); build(); };
@@ -530,7 +532,7 @@ function paneHeparin(c, $p) {
     }));
     upd();
   };
-  // phần kết quả (vẽ lại mỗi lần gõ)
+  // results part (re-rendered on every keystroke)
   const upd = () => {
     const r = hepCalc(c), { p, w } = r, q = s => $p.querySelector(s);
     L = hepLines(r);
@@ -555,17 +557,17 @@ function paneHeparin(c, $p) {
   build();
 }
 
-// ---------- OR schedule → Google Calendar (một nút; logic in orschedule.js) ----------
-// Google Identity Services phải nạp sẵn để lúc bấm nút mở được cửa sổ đăng nhập ngay (Safari chặn popup mở sau await).
+// ---------- OR schedule → Google Calendar (logic in orschedule.js) ----------
+// Google Identity Services must be preloaded so a tap can open the sign-in popup at once (Safari blocks popups opened after an await).
 const GIS_URL = 'https://accounts.google.com/gsi/client', XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 const OR_SCOPE = 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events';
 const loadScript = src => new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)?.dataset.ok) return ok(); const el = document.createElement('script'); el.src = src; el.onload = () => { el.dataset.ok = 1; ok(); }; el.onerror = () => no(new Error('Could not load ' + src)); document.head.append(el); });
-// token Google giữ trong sessionStorage (hết hạn sau 1 giờ) để biểu tượng Google vẫn xanh khi tải lại trang
+// Google token kept in sessionStorage (expires after 1 hour) so the Google icon stays green on reload
 const Gtok = { token: '', exp: 0, client: null, cid: '' };
 try { Object.assign(Gtok, JSON.parse(sessionStorage.getItem('rounds_gtok')) || {}); } catch {}
 const gOk = () => !!Gtok.token && Date.now() < Gtok.exp;
 function orPreload() { if (C.gClientId && !window.google?.accounts) loadScript(GIS_URL).catch(() => {}); }
-/** Mở cửa sổ đăng nhập Google (phải gọi trong lúc bấm). done(err) — err = chuỗi lỗi hoặc null. */
+/** Open Google sign-in (must be called from a tap). done(err) — err = error string or null. */
 function googleSignIn(done) {
   if (!C.gClientId) { toast('Set up Google in Settings first'); return go('settings'); }
   if (!window.google?.accounts?.oauth2) { orPreload(); return done('Loading Google sign-in… tap again in a moment.'); }
@@ -588,7 +590,7 @@ function orButton() {
   if (Or.st === 'run') return;
   googleSignIn(err => (err ? orShow(`<p class="flag">${esc(err)}</p>`) : orRun()));
 }
-// kết quả hiện ngay dưới nút trong tab OR (giữ lại khi tab vẽ lại)
+// result shown under the button in the OR tab (kept when the tab re-renders)
 function orShow(html) {
   Or.html = html;
   const box = document.getElementById('orres');
@@ -596,7 +598,7 @@ function orShow(html) {
 }
 function orBtnState() { const b = document.getElementById('orsync'); if (b) { b.disabled = Or.st === 'run'; b.textContent = Or.st === 'run' ? 'Updating Calendar…' : '⟳ Add to Google Calendar'; } }
 
-// ---------- trạng thái tài khoản (biểu tượng ở header) ----------
+// ---------- credential status (icons in the header) ----------
 const Cred = {
   claude: 'missing', claudeMsg: '',
   async check() {
@@ -613,7 +615,7 @@ const Cred = {
   google() { return !C.gClientId ? 'missing' : gOk() ? 'ok' : 'idle'; },
   paint() {
     const el = document.getElementById('creds'); if (!el) return;
-    // biểu tượng kiểu icon app: viền xanh = hoạt động, viền đỏ = chưa (đang kiểm tra = viền xám)
+    // app-icon style: green border = working, red = not yet (grey dashed = checking)
     const GLYPH = { claude: '<svg viewBox="0 0 24 24" aria-hidden="true"><g stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M12 4.5v15M4.5 12h15M6.7 6.7l10.6 10.6M17.3 6.7 6.7 17.3"/></g></svg>', google: '<span aria-hidden="true">G</span>' };
     const ic = (k, label, st, tip) => `<button type="button" class="appic ${k} ${st === 'ok' ? 'pass' : st === 'checking' ? 'chk' : 'fail'}" data-k="${k}" title="${esc(label + ': ' + tip)}" aria-label="${esc(label + ': ' + tip)}">${GLYPH[k]}</button>`;
     const g = this.google();
@@ -654,7 +656,7 @@ async function orRun() {
   } finally { if (Or.st === 'run') Or.st = ''; orBtnState(); }
 }
 
-// ---------- tab OR: lịch mổ hôm nay / ngày mai (chỉ khoa Pt tim, không tên bệnh nhân; lưu trên máy 7 ngày) ----------
+// ---------- OR tab: today's / tomorrow's list (Pt tim department only, no patient names; cached on the device for 7 days) ----------
 const readXlsx = u8 => { const wb = XLSX.read(u8, { type: 'array' }); return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: false, blankrows: true }); };
 const OR_KEY = 'trieusnote_ttba_or';
 let orCache = {}; try { orCache = JSON.parse(localStorage.getItem(OR_KEY)) || {}; } catch {}
@@ -664,7 +666,7 @@ function orStore(date, ops) {
   const keep = ymd(new Date(Date.now() - 7 * 864e5)); Object.keys(orCache).forEach(k => k < keep && delete orCache[k]);
   try { localStorage.setItem(OR_KEY, JSON.stringify(orCache)); } catch {}
 }
-let orDay = 0; // 0 = hôm nay, 1 = ngày mai
+let orDay = 0; // 0 = today, 1 = tomorrow
 function orDayHtml(hit) {
   if (!hit.ops.length) return '<p class="empty">No Pt tim cases on this day.</p>';
   const by = new Map();
@@ -699,7 +701,7 @@ async function orFetch(date) {
   box.innerHTML = '<p class="small muted">Reading the schedule email…</p>';
   try {
     await loadScript(XLSX_URL);
-    const r = window.__TTBA_OR_MOCK__ ? await window.__TTBA_OR_MOCK__(date) : await ORS.fetchDay({ token: Gtok.token, date, readXlsx }); // mock chỉ dùng khi kiểm thử
+    const r = window.__TTBA_OR_MOCK__ ? await window.__TTBA_OR_MOCK__(date) : await ORS.fetchDay({ token: Gtok.token, date, readXlsx }); // mock for tests only
     if (!r) { box.innerHTML = '<p class="empty">No schedule email for this date in Gmail yet.</p>'; return; }
     orStore(date, r.ops); if (location.hash === '#or') renderOR();
   } catch (e) {
@@ -708,19 +710,19 @@ async function orFetch(date) {
   }
 }
 
-// ---------- khoa phòng: phòng / giường (S.ward, đồng bộ qua dòng WARD_ID của ttba_cases) ----------
+// ---------- ward: rooms / beds (S.ward, synced via the WARD_ID row of ttba_cases) ----------
 const roomById = id => S.ward.rooms.find(r => r.id === id);
 const isActive = c => !c.archived;
 const bedCase = (rid, b) => S.cases.find(c => isActive(c) && c.loc?.room === rid && c.loc?.bed === b);
 const saveWard = () => { S.ward.updated = Date.now(); save(); };
-// r.rows = số giường từng dãy (1–2 dãy); giường đánh số liên tục qua các dãy. Phòng cũ chưa có rows = 1 dãy.
+// r.rows = beds per row (1–2 rows); beds are numbered on across rows. Older rooms without rows = one row.
 const rowsOf = r => (Array.isArray(r.rows) && r.rows.length ? r.rows : [r.beds]);
 const ROW_MAX = 20;
 const OPEN_KEY = 'trieusnote_ttba_open';
 let openRooms = {}; try { openRooms = JSON.parse(localStorage.getItem(OPEN_KEY)) || {}; } catch {}
 const dmy = t => new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' });
 function newCase(loc) {
-  const c = { id: uid(), label: '', bn: { ...BN_DEF }, loc: loc || null, created: Date.now(), updated: Date.now(), status: 'draft', segs: [], form: null, meta: null, todos: [], notes: [] };
+  const c = { id: uid(), label: '', bn: { ...PATIENT_DEF }, loc: loc || null, created: Date.now(), updated: Date.now(), status: 'draft', segs: [], form: null, meta: null, todos: [], notes: [] };
   if (loc) c.bn.phong = roomById(loc.room)?.no || '';
   S.cases.push(c); return c;
 }
@@ -729,9 +731,9 @@ const caseBtn = c => `<button class="case" type="button" data-id="${c.id}"><b>${
 function bedHtml(r, b) {
   const c = bedCase(r.id, b);
   if (!c) return `<button type="button" class="bed free" data-r="${r.id}" data-b="${b}"><span class="bno">Bed ${b}</span><span class="muted">Empty</span></button>`;
-  const bn = bnOf(c), todo = (c.todos || []).filter(t => !t.done), notes = c.notes || [];
+  const pt = patientOf(c), todo = (c.todos || []).filter(t => !t.done), notes = c.notes || [];
   return `<button type="button" class="bed${c.discharge ? ' dc' : ''}" data-r="${r.id}" data-b="${b}"><span class="bno">Bed ${b}</span>
-    <b>${esc(caseName(c))}</b><small>${esc([bn.tuoi && bn.tuoi + ' y', bn.gioi && (bn.gioi === 'nu' ? 'F' : 'M')].filter(Boolean).join(' · '))}</small>${tagsHtml(c)}
+    <b>${esc(caseName(c))}</b><small>${esc([pt.tuoi && pt.tuoi + ' y', pt.gioi && (pt.gioi === 'nu' ? 'F' : 'M')].filter(Boolean).join(' · '))}</small>${tagsHtml(c)}
     ${todo.length ? `<ul class="btodo">${todo.slice(0, 3).map(t => `<li>☐ ${esc(t.text)}</li>`).join('')}${todo.length > 3 ? `<li class="muted">+${todo.length - 3} more</li>` : ''}</ul>` : ''}
     ${notes.length ? `<ul class="bnote">${notes.slice(-2).map(n => `<li>⚠ ${esc(n.text)}</li>`).join('')}</ul>` : ''}</button>`;
 }
@@ -754,7 +756,7 @@ function renderWard() {
   $app.querySelectorAll('.bed').forEach(b => (b.onclick = () => go(`bed/${b.dataset.r}/${b.dataset.b}`)));
   document.getElementById('editrooms').onclick = () => go('layout');
 }
-// tab Records: ca chưa có giường, lưu trữ, ca mẫu
+// Records tab: cases without a bed, archive, sample case
 function renderRecords() {
   const loose = S.cases.filter(c => isActive(c) && !c.loc).sort((a, b) => b.updated - a.updated);
   const arch = S.cases.filter(c => c.archived).sort((a, b) => b.archived - a.archived);
@@ -769,7 +771,7 @@ function renderRecords() {
   document.getElementById('demo').onclick = () => { let c = S.cases.find(x => x.demo); if (!c) { c = demoCase(); S.cases.push(c); save(); } go('case/' + c.id + '/review'); };
 }
 
-// --- sơ đồ phòng: sửa tay hoặc nói/gõ bằng ngôn ngữ tự nhiên (Claude trả về toàn bộ sơ đồ mới, điền vào bảng để kiểm tra rồi Save) ---
+// --- ward layout: edit by hand or by a spoken/typed sentence (Claude returns the whole new layout into the table; check, then Save) ---
 const LAYOUT_SCHEMA = { type: 'object', properties: {
   hieu: { type: 'string' },
   rooms: { type: 'array', items: { type: 'object', properties: { no: { type: 'string' }, cu: { type: 'string' }, rows: { type: 'array', items: { type: 'integer' } } }, required: ['no', 'cu', 'rows'], additionalProperties: false } },
@@ -786,7 +788,7 @@ async function interpretLayout(rows, text) {
   return (await claudeJSON({ system: LAYOUT_SYSTEM, content: `Sơ đồ hiện tại: ${cur}\nCâu lệnh của bác sĩ:\n${text}`, schema: LAYOUT_SCHEMA, effort: 'low', max_tokens: 4000 })).out;
 }
 const clampRow = x => Math.min(ROW_MAX, Math.max(1, parseInt(x, 10) || 1));
-function renderRooms() {
+function renderLayout() {
   let rows = S.ward.rooms.map(r => ({ ...r, rows: [...rowsOf(r)] })), hieu = '';
   const draw = () => {
     $app.innerHTML = `<button class="back" type="button" id="back">‹ Ward</button><h2>Ward layout</h2>
@@ -837,14 +839,14 @@ function renderRooms() {
       const moved = S.cases.filter(c => isActive(c) && c.loc && !final.some(r => r.id === c.loc.room && c.loc.bed <= r.beds));
       if (moved.length && !confirm(`${moved.length} patient(s) will move to “Without a bed”. Continue?`)) return;
       moved.forEach(c => { c.loc = null; touch(c); });
-      S.ward.rooms = final; S.cases.forEach(c => { if (c.loc) { const r = roomById(c.loc.room); if (r && bnOf(c).phong !== r.no) { c.bn = { ...bnOf(c), phong: r.no }; touch(c); } } });
+      S.ward.rooms = final; S.cases.forEach(c => { if (c.loc) { const r = roomById(c.loc.room); if (r && patientOf(c).phong !== r.no) { c.bn = { ...patientOf(c), phong: r.no }; touch(c); } } });
       saveWard(); toast('Ward layout saved'); go('');
     };
   };
   draw();
 }
 
-// --- trang giường: thông tin BN + lệnh giọng nói tự nhiên ---
+// --- bed page: patient details + natural-language voice commands ---
 const CMD_TYPES = { admit: 'Admit new patient', replace: 'Replace patient (current → archive)', discharge: 'Discharge', update: 'Update patient info', clinical: 'Add to medical record', todo: 'To do', note: 'Note / caution' };
 const CMD_SCHEMA = { type: 'object', properties: {
   hieu: { type: 'string' },
@@ -866,14 +868,14 @@ Hãy tách câu lệnh thành các hành động (mảng "actions", đúng thứ
 - "note": lưu ý cần nhớ nhưng không phải việc cần làm (dị ứng, nguy cơ té ngã, nhịn ăn, người nhà…).
 Quy tắc: dtd/bmv = "co" hoặc "khong" chỉ khi được nói tới, còn lại "". creatinin đổi ra µmol/L, chỉ ghi số. benh_nen_khac = các bệnh nền khác (ngoài đái tháo đường, bệnh mạch vành) cách nhau bằng dấu phẩy, vd "Tăng huyết áp, Suy tim". Một bệnh nền mới vừa là "update" (để gắn thẻ) — không cần thêm "clinical" trừ khi có chi tiết chuyên môn. Không bịa thông tin. Trường không dùng để "". "hieu" = một câu tiếng Việt tóm tắt bạn đã hiểu gì; nếu có phần không rõ thì nói ở đó.`;
 async function interpret(rid, b, text) {
-  const r = roomById(rid), c = bedCase(rid, b), bn = c && bnOf(c);
-  const st = c ? `đang có bệnh nhân: ${bn.ten || '(chưa có tên)'}${bn.tuoi ? ', ' + bn.tuoi + ' tuổi' : ''}${bn.gioi ? ', ' + (bn.gioi === 'nu' ? 'nữ' : 'nam') : ''}${c.discharge ? ', đã ghi xuất viện' : ''}` : 'trống';
+  const r = roomById(rid), c = bedCase(rid, b), pt = c && patientOf(c);
+  const st = c ? `đang có bệnh nhân: ${pt.ten || '(chưa có tên)'}${pt.tuoi ? ', ' + pt.tuoi + ' tuổi' : ''}${pt.gioi ? ', ' + (pt.gioi === 'nu' ? 'nữ' : 'nam') : ''}${c.discharge ? ', đã ghi xuất viện' : ''}` : 'trống';
   const g = glossaryText();
   const content = `Hôm nay: ${new Date().toLocaleDateString('vi-VN')}. Phòng ${r.no}, giường ${b}. Trạng thái giường: ${st}.\n${g ? `Từ điển cá nhân (cách đọc = cách viết):\n${g}\n` : ''}Câu lệnh của bác sĩ:\n${text}`;
   return (await claudeJSON({ system: CMD_SYSTEM, content, schema: CMD_SCHEMA, effort: 'low', max_tokens: 4000 })).out;
 }
-function setBn(c, a, rid) {
-  const b = bnOf(c), yn = v => (v === 'co' ? true : v === 'khong' ? false : undefined);
+function applyPatientFields(c, a, rid) {
+  const b = patientOf(c), yn = v => (v === 'co' ? true : v === 'khong' ? false : undefined);
   for (const [k, f] of [['ten', 'ten'], ['tuoi', 'tuoi'], ['gioi', 'gioi'], ['can_nang', 'can_nang'], ['creatinin', 'creat']]) if ((a[k] || '').trim()) b[f] = a[k].trim();
   if (yn(a.dtd) !== undefined) b.dtd = yn(a.dtd);
   if (yn(a.bmv) !== undefined) b.bmv = yn(a.bmv);
@@ -888,11 +890,11 @@ function applyActions(rid, b, acts) {
   for (const a of [...acts].sort((x, y) => PRIO[x.type] - PRIO[y.type])) {
     if (a.type === 'admit' || a.type === 'replace') {
       if (c) { archiveCase(c); done.push('archived ' + caseName(c)); }
-      c = newCase({ room: rid, bed: b }); setBn(c, a, rid); done.push('admitted'); continue;
+      c = newCase({ room: rid, bed: b }); applyPatientFields(c, a, rid); done.push('admitted'); continue;
     }
-    if (!c) { if (a.type === 'update') { c = newCase({ room: rid, bed: b }); setBn(c, a, rid); continue; } done.push(`skipped “${CMD_TYPES[a.type]}” (bed is empty)`); continue; }
+    if (!c) { if (a.type === 'update') { c = newCase({ room: rid, bed: b }); applyPatientFields(c, a, rid); continue; } done.push(`skipped “${CMD_TYPES[a.type]}” (bed is empty)`); continue; }
     c.todos ||= []; c.notes ||= [];
-    if (a.type === 'update') setBn(c, a, rid);
+    if (a.type === 'update') applyPatientFields(c, a, rid);
     else if (a.type === 'discharge') c.discharge = { at: now, note: (a.text || '').trim() };
     else if (a.type === 'clinical' && a.text.trim()) { c.segs.push({ id: uid(), at: now, topic: a.topic || '', text: a.text.trim(), src: 'cmd' }); c.status = c.form ? 'review' : 'draft'; }
     else if (a.type === 'todo' && a.text.trim()) c.todos.push({ id: uid(), text: a.text.trim(), done: false, at: now });
@@ -902,25 +904,25 @@ function applyActions(rid, b, acts) {
   return done;
 }
 function actionForm(a, i, cur) {
-  const f = (k, l, extra = '') => `<label class="bn-f">${l}<input data-f="${k}" value="${esc(a[k])}" ${extra}></label>`;
-  const yn = (k, l) => `<label class="bn-f">${l}<select data-f="${k}">${[['', '—'], ['co', 'Yes'], ['khong', 'No']].map(([v, t]) => `<option value="${v}"${a[k] === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
+  const f = (k, l, extra = '') => `<label class="lbl">${l}<input data-f="${k}" value="${esc(a[k])}" ${extra}></label>`;
+  const yn = (k, l) => `<label class="lbl">${l}<select data-f="${k}">${[['', '—'], ['co', 'Yes'], ['khong', 'No']].map(([v, t]) => `<option value="${v}"${a[k] === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
   const who = ['admit', 'replace', 'update'].includes(a.type);
   return `<div class="act" data-i="${i}"><label class="act-h"><input type="checkbox" checked> <b>${CMD_TYPES[a.type]}</b>${a.type === 'replace' && cur ? ` <small>— ${esc(caseName(cur))} → archive</small>` : ''}</label>
-    ${who ? `<div class="bn-row">${f('ten', 'Full name')}${f('tuoi', 'Age', 'inputmode="numeric"')}
-      <label class="bn-f">Sex<select data-f="gioi">${[['', '—'], ['nam', 'Male'], ['nu', 'Female']].map(([v, t]) => `<option value="${v}"${a.gioi === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+    ${who ? `<div class="frow">${f('ten', 'Full name')}${f('tuoi', 'Age', 'inputmode="numeric"')}
+      <label class="lbl">Sex<select data-f="gioi">${[['', '—'], ['nam', 'Male'], ['nu', 'Female']].map(([v, t]) => `<option value="${v}"${a.gioi === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
       ${f('can_nang', 'Weight (kg)', 'inputmode="decimal"')}${yn('dtd', 'Diabetes')}${yn('bmv', 'CAD s/p PCI/CABG')}${f('creatinin', 'Creatinine (µmol/L)', 'inputmode="decimal"')}${f('benh_nen_khac', 'Other comorbidities')}</div>` : ''}
-    ${a.type === 'clinical' ? `<label class="bn-f">Topic<select data-f="topic">${TOPICS.map(([k, , l]) => `<option value="${k}"${a.topic === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
+    ${a.type === 'clinical' ? `<label class="lbl">Topic<select data-f="topic">${TOPICS.map(([k, , l]) => `<option value="${k}"${a.topic === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
     ${['discharge', 'clinical', 'todo', 'note'].includes(a.type) ? `<textarea data-f="text" rows="2" placeholder="${a.type === 'discharge' ? 'Discharge note (optional)' : ''}">${esc(a.text)}</textarea>` : ''}</div>`;
 }
 function renderBed(rid, b) {
   const r = roomById(rid); if (!r || b > r.beds) return go('');
   let pending = null;
   const draw = () => {
-    const cur = bedCase(rid, b), bn = cur && bnOf(cur);
+    const cur = bedCase(rid, b), pt = cur && patientOf(cur);
     $app.innerHTML = `<div class="row"><button class="back" type="button" id="back">‹ Ward</button></div>
       <h2>Room ${esc(r.no)} · Bed ${b}</h2>
       ${cur ? `<div class="card bedpt">
-        <div class="bn-s"><b>${esc(caseName(cur))}</b><small>${esc([bn.tuoi && bn.tuoi + ' y', bn.gioi && (bn.gioi === 'nu' ? 'female' : 'male'), bn.can_nang && bn.can_nang + ' kg'].filter(Boolean).join(' · ')) || '—'}</small></div>
+        <div class="pt-sum"><b>${esc(caseName(cur))}</b><small>${esc([pt.tuoi && pt.tuoi + ' y', pt.gioi && (pt.gioi === 'nu' ? 'female' : 'male'), pt.can_nang && pt.can_nang + ' kg'].filter(Boolean).join(' · ')) || '—'}</small></div>
         ${tagsHtml(cur)}
         ${cur.discharge ? `<p class="dcline">Discharged ${dmy(cur.discharge.at)}${cur.discharge.note ? ' — ' + esc(cur.discharge.note) : ''} <button type="button" class="linkbtn" id="undc">undo</button></p>` : ''}
         ${(cur.todos || []).length ? `<div><b class="small">To do</b><ul class="todos">${cur.todos.map(t => `<li class="${t.done ? 'done' : ''}"><label><input type="checkbox" data-t="${t.id}"${t.done ? ' checked' : ''}> ${esc(t.text)}</label><button type="button" class="linkbtn" data-dt="${t.id}" aria-label="Delete">✕</button></li>`).join('')}</ul></div>` : ''}
@@ -978,18 +980,18 @@ function renderBed(rid, b) {
   draw();
 }
 
-// ---------- một ca ----------
+// ---------- one case ----------
 function renderCase(c, tab) {
   $app.innerHTML = `
     <div class="casehead">
       <div class="row"><button class="back" type="button" id="back">${c.loc ? '‹ Bed' : '‹ Records'}</button><button class="back delcase" type="button" id="delcase">Delete case</button></div>
-      ${bnBlock(c)}
+      ${patientForm(c)}
       <div class="tabs" role="tablist">${[['record', 'Record'], ['review', 'Review'], ['heparin', 'Heparin'], ['export', 'Export']].map(([k, l]) => `<button type="button" role="tab" data-t="${k}" aria-selected="${k === tab}">${l}</button>`).join('')}</div>
     </div>
     <div id="pane" style="display:grid;gap:12px"></div>`;
   document.getElementById('back').onclick = () => go(c.loc ? `bed/${c.loc.room}/${c.loc.bed}` : 'records');
   document.getElementById('delcase').onclick = () => { if (confirm(`Permanently delete "${caseName(c)}"${c._s ? ' (also on Supabase)' : ''}?`)) { forget(c.id); go(''); } };
-  wireBn(c, $app.querySelector('.casehead'));
+  wirePatientForm(c, $app.querySelector('.casehead'));
   $app.querySelectorAll('.tabs [data-t]').forEach(b => (b.onclick = () => go(`case/${c.id}/${b.dataset.t}`)));
   document.querySelector('.dock')?.remove();
   ({ record: paneRecord, review: paneReview, heparin: paneHeparin, export: paneExport })[tab](c, document.getElementById('pane'));
@@ -1061,7 +1063,7 @@ async function runOrganize(c) {
     const { out, usage } = await organize(c);
     c.form = Object.fromEntries(FKEYS.map(k => [k, String(out[k] ?? '')]));
     c.meta = { can_kiem_tra: out.can_kiem_tra || [], chuan_hoa: out.chuan_hoa || [], usage, at: Date.now(), segCount: c.segs.length };
-    const bx = out.benh_nen || {}, b = bnOf(c);
+    const bx = out.benh_nen || {}, b = patientOf(c);
     if (bx.dai_thao_duong) b.dtd = true;
     if (bx.bmv_can_thiep) b.bmv = true;
     if (!b.creat && numv(bx.creatinin_umol_l) > 0) b.creat = String(numv(bx.creatinin_umol_l));
@@ -1073,8 +1075,8 @@ async function runOrganize(c) {
   } finally { busy.remove(); }
 }
 
-// --- Duyệt ---
-// --- Phân độ PAD (Fontaine / Rutherford / WIfI) — logic ở pad.js (bản chuyển từ scripts/pad/classification.py) ---
+// --- Review ---
+// --- PAD staging (Fontaine / Rutherford / WIfI) — logic in pad.js (ported from scripts/pad/classification.py) ---
 const FONT_VI = { I: 'không triệu chứng', IIa: 'đau cách hồi nhẹ, đi > 200 m', IIb: 'đau cách hồi vừa–nặng, đi ≤ 200 m', III: 'đau khi nghỉ do thiếu máu', IV: 'loét hoặc hoại tử' };
 const RUTH_VI = ['không triệu chứng', 'đau cách hồi nhẹ', 'đau cách hồi vừa', 'đau cách hồi nặng', 'đau khi nghỉ do thiếu máu', 'mất mô nhỏ, dưới mức khớp cổ–bàn ngón', 'mất mô lớn, trên mức khớp cổ–bàn ngón'];
 const LVL_VI = { 1: 'rất thấp', 2: 'thấp', 3: 'trung bình', 4: 'cao' };
@@ -1202,9 +1204,9 @@ function paneReview(c, $p) {
   $p.querySelector('#toexp').onclick = () => go(`case/${c.id}/export`);
 }
 
-// --- Xuất ---
+// --- Export ---
 function asText(c) {
-  // chỉ in các mục có nội dung, đánh số liên tục
+  // only sections with content, numbered consecutively
   const lines = ['TÓM TẮT BỆNH ÁN', ''];
   filled(c).forEach(([t, v], i) => lines.push(`${i + 1}. ${t}: ${v.includes('\n') ? '\n' + v : v}`));
   return lines.join('\n');
@@ -1248,7 +1250,7 @@ function paneExport(c, $p) {
   $p.querySelector('#done').onclick = () => { c.status = 'done'; touch(c); toast('Marked'); paneExport(c, $p); };
 }
 
-// ---------- cài đặt ----------
+// ---------- settings ----------
 function renderSettings() {
   document.querySelector('.dock')?.remove();
   $app.innerHTML = `${appTabs('settings')}
@@ -1322,6 +1324,6 @@ function renderSettings() {
 expired();
 route();
 Cred.check();
-orPreload(); // nạp sẵn Google sign-in để bấm ⟳ mở được cửa sổ đăng nhập ngay (Safari chặn popup mở sau await)
+orPreload(); // preload Google sign-in (see GIS_URL)
 Sync.init().then(() => { if (Sync.state !== 'off') quietRoute(); });
 })();

@@ -1,17 +1,17 @@
 "use strict";
-/* OR Schedule → Google Calendar, chạy trên trình duyệt (bản chuyển từ repo riêng operation-schedule, Python).
-   Gmail (email "lịch mổ" có .xlsx, chưa gắn nhãn schedule-processed, trong N ngày gần nhất) → đọc Excel trong bộ nhớ
-   → lọc KHOA chứa "Pt tim" → MỘT sự kiện cả ngày / ngày mổ trên Google Calendar (không có tên bệnh nhân) → gắn nhãn email.
-   File Excel không lưu lại ở đâu; chỉ tiêu đề + mô tả sự kiện (số ca, phòng mổ, thứ tự, tên phẫu thuật tiếng Anh) rời trình duyệt. */
+/* OR Schedule → Google Calendar, in the browser (port of the separate Python repo operation-schedule).
+   Gmail ("lịch mổ" email with an .xlsx, not yet labelled schedule-processed, within the last N days) → read the Excel in memory
+   → keep rows whose KHOA contains "Pt tim" → ONE all-day event per operating day in Google Calendar (no patient names) → label the email.
+   The spreadsheet is never stored; only the event title + description (case count, OR, order, English procedure name) leave the browser. */
 const ORS = (() => {
   const DEPARTMENT = "pt tim";
   const EMAIL_QUERY = "has:attachment filename:.xlsx subject:lịch mổ";
   const LABEL = "schedule-processed";
   const PREFIX = "OR Schedule";
-  const COLS = { order: "STT", room: "PMO", dept: "KHOA", diagnosis: "CHẨN ĐOÁN", procedure: "PP PHẨU THUẬT" }; // chỉ đọc các cột cần (không đọc họ tên)
+  const COLS = { order: "STT", room: "PMO", dept: "KHOA", diagnosis: "CHẨN ĐOÁN", procedure: "PP PHẨU THUẬT" }; // only the needed columns (patient names are never read)
   const DATE_RE = /NGÀ[YY]\s+(\d{2})[./](\d{2})[./](\d{4})/i;
 
-  // ---- phân nhóm + dịch (giữ nguyên subspecialty.py) ----
+  // ---- grouping + translation (same as subspecialty.py) ----
   const ORDER = ["Coronary", "Valve", "Cardiac Tumor", "Carotid/Cerebrovascular", "Aorta", "Peripheral Arterial", "Venous", "Vascular Access"];
   const LABELS = { Coronary: "Coronary Artery Disease", Valve: "Valve Disease", "Cardiac Tumor": "Cardiac Tumor", "Carotid/Cerebrovascular": "Carotid Disease",
     Aorta: "Aortic Aneurysm", "Peripheral Arterial": "Peripheral Artery Disease", Venous: "Venous Insufficiency", "Vascular Access": "Renal Disease", Other: "Other" };
@@ -64,17 +64,17 @@ const ORS = (() => {
     return VI_RE.test(out) ? `${procedure} [translation unverified — needs manual review]` : out;
   }
 
-  // ---- đọc bảng (mảng các dòng, mỗi dòng mảng ô dạng chữ) — giữ logic schedule_parser.py ----
+  // ---- sheet parsing (array of rows, each an array of cell strings) — same logic as schedule_parser.py ----
   function parseRows(rows) {
     const norm = v => (v == null ? "" : String(v).trim());
-    // dòng tiêu đề: dòng đầu tiên có cả KHOA và STT (file mẫu là dòng thứ 5)
+    // header row: the first row containing both KHOA and STT (row 5 in the sample file)
     const hi = rows.findIndex(r => r && r.some(c => norm(c).toLowerCase() === "khoa") && r.some(c => norm(c).toLowerCase() === "stt"));
     if (hi < 0) throw new Error("Header row (STT / KHOA) not found in the spreadsheet");
     const head = rows[hi].map(c => norm(c).toLowerCase());
     const col = Object.fromEntries(Object.entries(COLS).map(([k, n]) => [k, head.indexOf(n.toLowerCase())]));
     if (col.dept < 0) throw new Error("KHOA column not found");
     const data = rows.slice(hi + 1).map((r, i) => ({ i, get: k => (col[k] >= 0 ? norm((r || [])[col[k]]) : "") }));
-    // thứ tự trong phòng mổ tính trên CẢ bảng (mọi khoa dùng chung phòng), trước khi lọc khoa
+    // order within an OR is computed over the WHOLE sheet (departments share ORs), before filtering by department
     const pos = new Map(), byRoom = new Map();
     for (const d of data) { const room = d.get("room"); if (room) (byRoom.get(room) || byRoom.set(room, []).get(room)).push(d); }
     const sortKey = d => { const n = /^-?\d+$/.test(d.get("order")) ? parseInt(d.get("order"), 10) : null; return n == null ? [1, d.i] : [0, n]; };
@@ -88,7 +88,7 @@ const ORS = (() => {
     }));
   }
 
-  // ---- sự kiện (giữ calendar_updater.py) ----
+  // ---- events (same as calendar_updater.py) ----
   const plural = n => (n === 1 ? "1 case" : `${n} cases`);
   function groups(ops) {
     const g = new Map();
@@ -116,7 +116,7 @@ const ORS = (() => {
     return dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d ? `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}` : null;
   }
 
-  // ---- Google API (fetch + token của Google Identity Services) ----
+  // ---- Google APIs (fetch + Google Identity Services token) ----
   async function api(token, url, opt = {}) {
     const r = await fetch(url, { ...opt, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", ...(opt.headers || {}) } });
     if (!r.ok) { let m = r.status + ""; try { m = (await r.json()).error?.message || m; } catch {} throw Object.assign(new Error(m), { status: r.status }); }
@@ -126,7 +126,7 @@ const ORS = (() => {
   const b64 = s => { const b = atob(s.replace(/-/g, "+").replace(/_/g, "/")); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
   const nextDay = d => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); };
 
-  /** Chạy toàn bộ. opts: {token, calendarId, days, dryRun, readXlsx(bytes) → rows}. Trả về danh sách kết quả từng email. */
+  /** Full run. opts: {token, calendarId, days, dryRun, readXlsx(bytes) → rows}. Returns one result per email. */
   async function run({ token, calendarId = "primary", days = 2, dryRun = false, readXlsx }) {
     const labels = (await api(token, `${GM}/labels`)).labels || [];
     let labelId = labels.find(l => l.name === LABEL)?.id;
@@ -163,17 +163,17 @@ const ORS = (() => {
           }
         } else res.status = part ? "nocases" : "noxlsx";
         if (!dryRun && labelId) await api(token, `${GM}/messages/${id}/modify`, { method: "POST", body: JSON.stringify({ addLabelIds: [labelId] }) });
-      } catch (e) { res.status = "error"; res.error = e.message; } // không gắn nhãn → lần sau thử lại
+      } catch (e) { res.status = "error"; res.error = e.message; } // not labelled → retried next time
       out.push(res);
     }
     return out;
   }
 
-  /** Lịch mổ của MỘT ngày (date = "YYYY-MM-DD") cho tab OR: email mới nhất trong `days` ngày có ngày đó ở tiêu đề,
-      kể cả email đã gắn nhãn. Không gắn nhãn, không ghi Calendar. Trả về {date, ops} hoặc null nếu chưa có email. */
+  /** The OR list for ONE day (date = "YYYY-MM-DD") for the OR tab: the newest email within `days` days with that date in its subject,
+      labelled or not. Read-only: no label, no Calendar write. Returns {date, ops}, or null if there is no email yet. */
   async function fetchDay({ token, date, readXlsx, days = 7 }) {
     const after = Math.floor((Date.now() - days * 864e5) / 1000);
-    const msgs = (await api(token, `${GM}/messages?q=${encodeURIComponent(`${EMAIL_QUERY} after:${after}`)}`)).messages || []; // mới nhất trước
+    const msgs = (await api(token, `${GM}/messages?q=${encodeURIComponent(`${EMAIL_QUERY} after:${after}`)}`)).messages || []; // newest first
     for (const { id } of msgs) {
       const meta = await api(token, `${GM}/messages/${id}?format=metadata&metadataHeaders=Subject`);
       const subject = (meta.payload?.headers || []).find(h => h.name.toLowerCase() === "subject")?.value || "";

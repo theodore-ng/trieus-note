@@ -1,11 +1,11 @@
 "use strict";
-/* Ghi chú từ link GitHub: lấy thông tin công khai qua GitHub REST API (không cần đăng nhập; giới hạn 60 lần/giờ/IP)
-   rồi soạn ghi chú Markdown gồm Thông tin, Tóm tắt (từ mô tả + README) và Review theo quy tắc cố định
-   (phổ biến, độ hoạt động, giấy phép, tài liệu, phát hành). Không dùng AI. Repo riêng tư không đọc được. */
+/* Note from a GitHub link: fetch public data through the GitHub REST API (no sign-in; limited to 60 requests/hour/IP)
+   and write a Markdown note with Info, Summary (from the description + README) and a rule-based Review
+   (popularity, activity, licence, docs, releases). No AI. Private repos cannot be read. */
 const GH = (() => {
   const MINE = "## My notes";
 
-  /** github.com/owner/repo[...] → {owner, repo}; null nếu không phải link repo. */
+  /** github.com/owner/repo[...] → {owner, repo}; null if it is not a repo link. */
   function parse(url) {
     const m = String(url || "").trim().match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/?#].*)?$/i);
     return m && !["orgs", "users", "topics", "search", "settings", "marketplace"].includes(m[1].toLowerCase()) ? { owner: m[1], repo: m[2] } : null;
@@ -35,19 +35,19 @@ const GH = (() => {
   const daysAgo = (iso) => Math.floor((Date.now() - new Date(iso)) / 864e5);
   const num = (n) => Number(n || 0).toLocaleString("en-US");
 
-  /** README → đoạn giới thiệu đầu (bỏ ảnh, huy hiệu, HTML) + dàn ý các mục. */
+  /** README → opening paragraph (without images, badges, HTML) + outline of sections. */
   function readmeParts(md) {
     if (!md) return { intro: "", outline: [], len: 0, install: false, usage: false };
     const text = md.replace(/<!--[\s\S]*?-->/g, "").replace(/```[\s\S]*?```/g, "");
     const lines = text.split("\n");
     const outline = lines.filter((l) => /^#{1,3}\s+\S/.test(l)).map((l) => l.replace(/^#+\s*/, "").replace(/[*_`]/g, "").trim()).filter(Boolean);
-    // Đoạn văn mô tả (bỏ tiêu đề, ảnh/huy hiệu, bảng, danh sách); ưu tiên phần trước mục ## đầu tiên
+    // Descriptive paragraph (skip headings, images/badges, tables, lists); prefer text before the first ## section
     const paras = [];
     let cur = [], section = 0;
     const flush = () => { if (cur.length) { paras.push({ text: cur.join(" "), section }); cur = []; } };
     for (const raw of lines) {
       const l = raw.replace(/<[^>]+>/g, "").trim();
-      if (/^#{1,6}\s/.test(l)) { flush(); if (!(/^#\s/.test(l) && !paras.length)) section++; continue; } // tên dự án (# đầu tiên) không tính là mục
+      if (/^#{1,6}\s/.test(l)) { flush(); if (!(/^#\s/.test(l) && !paras.length)) section++; continue; } // the project title (first #) is not a section
       const skip = !l || /^#/.test(l) || /^!?\[!\[|^!\[/.test(l) || /^[-=|:\s]+$/.test(l) || /^\|/.test(l) || /^([-*+]|\d+[.)])\s/.test(l) || /^>/.test(l);
       if (skip) { flush(); continue; }
       cur.push(l);
@@ -65,11 +65,11 @@ const GH = (() => {
     };
   }
 
-  /** Review theo quy tắc: mỗi mục ✓ (cộng điểm) / ⚠ (trừ điểm) / • (trung tính). */
+  /** Rule-based review: each item ✓ (adds) / ⚠ (subtracts) / • (neutral). */
   function review({ info, release }, rp) {
     const items = [];
     let score = 0;
-    const add = (mark, text, d) => { items.push(`${mark} ${text}`); score += d; }; // mỗi ý một dòng (marked breaks: true)
+    const add = (mark, text, d) => { items.push(`${mark} ${text}`); score += d; }; // one point per line (marked breaks: true)
     const s = info.stargazers_count;
     if (s >= 1000) add("✓", `Very popular: ${num(s)} stars, ${num(info.forks_count)} forks.`, 1);
     else if (s >= 100) add("✓", `Fairly popular: ${num(s)} stars, ${num(info.forks_count)} forks.`, 1);
@@ -98,7 +98,7 @@ const GH = (() => {
     return { items, score, verdict };
   }
 
-  /** Soạn ghi chú: tiêu đề, nhãn, nội dung Markdown. */
+  /** Build the note: title, tags, Markdown body. */
   function build(d) {
     const { info, langs } = d, rp = readmeParts(d.readme), rv = review(d, rp);
     const total = Object.values(langs || {}).reduce((a, b) => a + b, 0);

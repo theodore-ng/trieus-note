@@ -2,6 +2,10 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.5.1 – 30/11/2026
+
+Tái cấu trúc đợt 2: mã nguồn Rounds, phần dùng chung (`core.js`, `config.js`, `style.css`, trang chủ), Notes và `supabase/schema.sql` dùng chú thích và định danh tiếng Anh. Ví dụ đổi tên định danh: `bnOf` → `patientOf`, `renderRooms` → `renderLayout`; class CSS `.bn-*` → `.pt-*` / `.lbl` / `.frow`. Giao diện và dữ liệu không đổi.
+
 ## 3.5.0 – 30/11/2026
 
 Tái cấu trúc mã nguồn sang tên tiếng Anh (đợt 1: cấu trúc thư mục và đường dẫn).

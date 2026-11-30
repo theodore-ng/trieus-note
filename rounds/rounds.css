@@ -1,4 +1,4 @@
-/* Tóm tắt bệnh án — dùng token màu của style.css; tối ưu iPhone (vùng ngón cái, safe-area) */
+/* Rounds — uses the colour tokens of style.css; tuned for iPhone (thumb zone, safe area) */
 .rounds { --warnbg: #f7efcf; --warnline: #e3cf8a; --flag: #b3661e; --flagbg: #f6e5d3; max-width: 760px; padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px)); }
 .setlink { font-size: 14px; font-weight: 600; color: var(--accent); text-decoration: none; padding: 6px 4px; }
 .rounds h2 { margin: 0; font-size: 20px; }
@@ -10,7 +10,7 @@
 .notice { background: var(--warnbg); border: 1px solid var(--warnline); border-radius: var(--radius); padding: 10px 12px; font-size: 14px; line-height: 1.5; }
 .notice b { font-weight: 600; }
 
-/* danh sách ca */
+/* case list */
 .cases { display: grid; gap: 8px; }
 .case { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; text-align: left; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 14px; font-weight: 400; }
 .case b { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
@@ -23,7 +23,7 @@
 .newcase { width: 100%; padding: 14px; font-size: 16px; }
 .empty { text-align: center; color: var(--muted); padding: 24px 8px; }
 
-/* đầu ca + tab */
+/* case header + tabs */
 .casehead { display: grid; gap: 8px; }
 .casehead input { font-weight: 600; }
 .back { justify-self: start; background: transparent; color: var(--accent); border: 0; padding: 4px 0; font-size: 15px; }
@@ -46,7 +46,7 @@
 .live p { margin: 0; font-size: 16px; line-height: 1.5; }
 .live .interim { color: var(--muted); }
 
-/* thanh dưới cùng (vùng ngón cái) */
+/* bottom bar (thumb zone) */
 .dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; background: var(--bg); border-top: 1px solid var(--line); padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); }
 .dock .in { max-width: 760px; margin: auto; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
 .dock .side { background: transparent; color: var(--accent); border: 1px solid var(--line); height: 44px; padding: 0 12px; font-size: 14px; }
@@ -59,7 +59,7 @@
 @keyframes pulse { 50% { box-shadow: 0 0 0 8px #b03a2e33; } }
 .timer { text-align: center; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); margin-top: 4px; min-height: 16px; }
 
-/* duyệt */
+/* review */
 .fields { display: grid; gap: 10px; }
 .field { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; display: grid; gap: 6px; }
 .field.blank { background: var(--warnbg); border-color: var(--warnline); }
@@ -78,13 +78,13 @@ details.norm summary { cursor: pointer; font-weight: 600; color: var(--accent); 
 details.norm ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }
 .cost { font-size: 12.5px; color: var(--muted); }
 
-/* xuất */
+/* export */
 .preview { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; font: 15px/1.55 "Times New Roman", Times, serif; white-space: pre-wrap; overflow-wrap: anywhere; }
 .expbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .expbtns button { height: 46px; }
 .expbtns .wide { grid-column: 1 / -1; }
 
-/* cài đặt */
+/* settings */
 .set { display: grid; gap: 14px; }
 .set label { display: grid; gap: 6px; font-weight: 600; font-size: 14px; }
 .set label small { font-weight: 400; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
@@ -98,7 +98,7 @@ details.norm ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }
 .demo { width: 100%; height: 44px; }
 .delcase { margin-left: auto; color: var(--down); }
 
-/* phân độ PAD (trong mục Chỉ số mạch máu) */
+/* PAD staging (in the vascular indices section) */
 .padbtn { flex: none; height: 40px; padding: 0 12px; font-size: 14px; background: var(--card); color: var(--accent); border: 1px solid var(--line); border-radius: 20px; }
 .padbox { display: grid; gap: 10px; border-top: 1px dashed var(--line); padding-top: 10px; }
 .pc { display: grid; gap: 10px; }
@@ -121,7 +121,7 @@ details.norm ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }
 .pc-in > b { grid-column: 1 / -1; }
 .pc-n { align-content: start; }
 
-/* thông tin người bệnh + thẻ */
+/* patient details + tags */
 .case .tags { grid-column: 1 / -1; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .tag { font-style: normal; font-size: 12px; font-weight: 600; border-radius: 6px; padding: 2px 7px; background: #ece4d3; color: var(--ink); white-space: nowrap; }
@@ -129,20 +129,20 @@ details.norm ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }
 .tag.dtd { background: #dfe9f3; color: #234a6e; }
 .tag.bmv { background: #f3dfdc; color: #7a2a20; }
 .tag.ckd { background: #f6e5d3; color: #6b3d12; }
-details.bn { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
-details.bn > summary { cursor: pointer; list-style: none; }
-details.bn > summary::-webkit-details-marker { display: none; }
-.bn-s { display: grid; }
-.bn-s b { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
-.bn-s small { color: var(--muted); font-size: 13px; }
-.bn-form { display: grid; gap: 10px; margin-top: 10px; border-top: 1px dashed var(--line); padding-top: 10px; }
-.bn-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; align-items: end; }
-.bn-f { display: grid; gap: 3px; font-size: 13px; color: var(--muted); font-weight: 400; }
-.bn-f input, .bn-f select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font-size: 16px; }
-.bn-chk { display: grid; gap: 2px; }
-.bn-chk label { display: flex; gap: 8px; align-items: flex-start; font-size: 14.5px; padding: 5px 0; }
-.bn-chk input { width: 18px; height: 18px; margin-top: 2px; flex: none; accent-color: var(--accent); }
-.bn-egfr { margin: 0; font-size: 13.5px; padding-bottom: 8px; }
+details.pt { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+details.pt > summary { cursor: pointer; list-style: none; }
+details.pt > summary::-webkit-details-marker { display: none; }
+.pt-sum { display: grid; }
+.pt-sum b { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.pt-sum small { color: var(--muted); font-size: 13px; }
+.pt-form { display: grid; gap: 10px; margin-top: 10px; border-top: 1px dashed var(--line); padding-top: 10px; }
+.frow { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; align-items: end; }
+.lbl { display: grid; gap: 3px; font-size: 13px; color: var(--muted); font-weight: 400; }
+.lbl input, .lbl select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font-size: 16px; }
+.pt-chk { display: grid; gap: 2px; }
+.pt-chk label { display: flex; gap: 8px; align-items: flex-start; font-size: 14.5px; padding: 5px 0; }
+.pt-chk input { width: 18px; height: 18px; margin-top: 2px; flex: none; accent-color: var(--accent); }
+.pt-egfr { margin: 0; font-size: 13.5px; padding-bottom: 8px; }
 /* heparin */
 .tabs { grid-template-columns: repeat(4, 1fr); }
 .hp { display: grid; gap: 10px; padding: 12px; }
@@ -164,7 +164,7 @@ details.bn > summary::-webkit-details-marker { display: none; }
 .hp-adv { display: grid; gap: 8px; padding: 12px; }
 .hp-adv ol { padding-left: 18px; line-height: 1.5; }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; font: inherit; height: auto; }
-.hp-in .bn-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.hp-in .frow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 /* OR schedule */
 .orbox { display: grid; gap: 6px; }
@@ -175,7 +175,7 @@ details.bn > summary::-webkit-details-marker { display: none; }
 .orlist li.error { border-color: var(--warnline); background: var(--warnbg); }
 .orlist small { color: var(--muted); }
 
-/* trạng thái tài khoản */
+/* credential status */
 .hright { display: flex; align-items: center; gap: 6px; }
 .creds { display: flex; gap: 4px; }
 .cred { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 8px; border-radius: 99px; font-size: 12.5px; font-weight: 600; background: var(--card); color: var(--muted); border: 1px solid var(--line); }
@@ -183,7 +183,7 @@ details.bn > summary::-webkit-details-marker { display: none; }
 .cred.ok i { background: #3f8a4a; } .cred.ok { color: #2f6b38; border-color: #9cc39a; }
 .cred.missing i, .cred.warn i { background: #c79a2e; }
 .cred.bad i { background: var(--down); } .cred.bad { color: var(--down); }
-/* khoa phòng */
+/* ward */
 details.room { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 0; }
 details.room > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; font-size: 15.5px; }
 details.room > summary::-webkit-details-marker { display: none; }
@@ -206,7 +206,7 @@ details.room > .beds, details.room > .cases { padding: 0 10px 10px; }
 .tag.oth { background: #ece4d3; color: var(--ink); font-weight: 500; }
 .room-ed { display: grid; grid-template-columns: 70px minmax(0, 1fr) 64px 36px; gap: 6px; align-items: end; padding-bottom: 8px; border-bottom: 1px dashed var(--line); margin-bottom: 8px; }
 .room-ed .del { height: 40px; padding: 0; }
-/* trang giường */
+/* bed page */
 .bedpt { display: grid; gap: 8px; padding: 12px; }
 .dcline { margin: 0; font-size: 14px; color: #2f6b38; font-weight: 600; }
 .todos { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; }
@@ -222,7 +222,7 @@ details.room > .beds, details.room > .cases { padding: 0 10px 10px; }
 .act-h input { width: 18px; height: 18px; accent-color: var(--accent); }
 .act textarea { min-height: 48px; }
 
-/* 3.4.0: tab chính, nút ⟳ lịch mổ, dãy giường */
+/* main tabs, bed rows */
 .apptabs { margin-bottom: 2px; }
 .brow { padding: 0 10px 10px; display: grid; gap: 4px; }
 .brow .beds { padding: 0; }
@@ -253,7 +253,7 @@ details.room > .beds, details.room > .cases { padding: 0 10px 10px; }
 .brow .bed { padding: 8px; font-size: 13px; }
 .brow .bed b { font-size: 14px; }
 
-/* 3.4.1: biểu tượng Claude / Google kiểu icon app, cùng hàng tên app */
+/* Claude / Google app-style icons, on the app-name row */
 header .headin { flex-wrap: nowrap; }
 .creds { gap: 8px; }
 .appic { width: 34px; height: 34px; padding: 0; border-radius: 9px; display: grid; place-items: center; border: 2.5px solid #b9ad97; box-shadow: none; }

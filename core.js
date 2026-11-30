@@ -1,6 +1,6 @@
 "use strict";
-/* Trieu's Note: phần dùng chung cho trang chủ và các app con mới (Ghi chú...).
-   App Quản lý tài chính (finance/) có bản riêng của các hàm này; phiên đăng nhập Supabase lưu theo origin nên dùng chung. */
+/* Trieu's Note: shared code for the home page and the sub-apps (Notes, Rounds…).
+   The Finance app (finance/) has its own copies of these helpers; the Supabase session is stored per origin, so it is shared. */
 const TN = (() => {
   const CFG = window.QV_CONFIG || {};
   const sb = CFG.supabaseUrl && CFG.supabaseKey && window.supabase ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey) : null;
@@ -8,14 +8,14 @@ const TN = (() => {
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
 
-  /** Người dùng đang đăng nhập (null nếu chưa, hoặc chế độ cục bộ). */
+  /** The signed-in user (null when signed out or in local mode). */
   async function currentUser() {
     if (!sb) return null;
     const { data } = await sb.auth.getSession();
     return data.session?.user || null;
   }
 
-  /** Đăng nhập bằng tên đăng nhập (ghép tên miền email trong config.js) hoặc email đầy đủ. */
+  /** Sign in with a username (the email domain from config.js is appended) or a full email. */
   async function signIn(name, pass) {
     const u = name.trim().toLowerCase();
     const email = u.includes("@") ? u : `${u}@${CFG.emailDomain}`;
@@ -30,7 +30,7 @@ const TN = (() => {
     return { username: data?.username || u.email.split("@")[0], role: data?.role || "user" };
   }
 
-  /** Phiên bản = tham số ?v= của style.css (tăng mỗi lần deploy). */
+  /** Version = the ?v= parameter of style.css (bumped on every deploy). */
   function version() {
     return document.querySelector('link[href*="style.css"]')?.getAttribute("href").match(/v=([\w.-]+)/)?.[1] || "—";
   }

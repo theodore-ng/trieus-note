@@ -1,8 +1,8 @@
-// Cấu hình Supabase. Khóa "anon/publishable" được phép công khai: dữ liệu được bảo vệ bằng Row Level Security.
-// KHÔNG BAO GIỜ đặt khóa service_role / secret vào đây.
-// Để trống => app chạy chế độ cục bộ (dữ liệu chỉ trong trình duyệt, không đăng nhập).
+// Supabase config. The "anon/publishable" key may be public: data is protected by Row Level Security.
+// NEVER put a service_role / secret key here.
+// Leave empty => local mode (data only in the browser, no sign-in).
 window.QV_CONFIG = {
   supabaseUrl: "https://negkampmqbjzwmiwajhj.supabase.co",
   supabaseKey: "sb_publishable_4HNZEhFDOJGyskuzWR--IA_lrSyxx_s",
-  emailDomain: "quyvang.app", // tên đăng nhập "<ten>" => email <ten>@quyvang.app trong Supabase
+  emailDomain: "quyvang.app", // username "<name>" => email <name>@quyvang.app in Supabase
 };

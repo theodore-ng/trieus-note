@@ -1,8 +1,8 @@
 "use strict";
-/* Ghi chú: lưu Supabase (bảng notes, RLS theo người dùng) khi đã cấu hình, hoặc localStorage (chế độ cục bộ).
-   Ghi chú: {id, title, body (Markdown), pinned, archived, deleted_at (thùng rác), tags[], created_at, updated_at}.
-   Ghi chú đang mở nằm trong hash (#<id>) nên nút Back của điện thoại quay về danh sách.
-   Thư mục đang xem, nhãn đang lọc và chế độ Viết/Xem nhớ trong localStorage `trieusnote_ui`. */
+/* Notes: stored in Supabase (table notes, per-user RLS) when configured, otherwise localStorage (local mode).
+   Note: {id, title, body (Markdown), pinned, archived, deleted_at (trash), tags[], created_at, updated_at}.
+   The open note lives in the hash (#<id>) so the phone's Back button returns to the list.
+   Current folder, tag filter and Write/View mode are remembered in localStorage `trieusnote_ui`. */
 (async () => {
   const { $, esc, sb } = TN;
   const KEY = "trieusnote_notes_v1", UI_KEY = "trieusnote_ui", TRASH_DAYS = 30, PENDING = "trieusnote_pending";
@@ -10,10 +10,10 @@
   const f = $("#noteForm"), pv = $("#preview");
   let user = null, notes = [], cur = null, pending = null, timer = null;
   const ui = { view: "all", tag: "", mode: "view" };
-  try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY)) || {}); } catch { /* bỏ qua */ }
-  const saveUi = () => { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* bỏ qua */ } };
+  try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY)) || {}); } catch { /* ignore */ }
+  const saveUi = () => { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* ignore */ } };
 
-  /** Bỏ dấu tiếng Việt để tìm "ghi chu" vẫn ra "Ghi chú". */
+  /** Strip Vietnamese diacritics so searching "ghi chu" also finds "Ghi chú". */
   const fold = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase();
   const fmt = (iso) => {
     const d = new Date(iso), tz = { timeZone: "Asia/Ho_Chi_Minh" };
@@ -32,13 +32,13 @@
     async all() { const { data, error } = await sb.from("notes").select(COLS); if (error) throw error; return data; },
     async put(n) { const { error } = await sb.from("notes").upsert({ ...n, user_id: user.id }); if (error) throw error; },
     async del(id) { const { error } = await sb.from("notes").delete().eq("id", id); if (error) throw error; },
-  } : { // cục bộ: ghi lại cả mảng sau mỗi thay đổi
+  } : { // local: rewrite the whole array after each change
     async all() { return JSON.parse(localStorage.getItem(KEY) || "[]"); },
     async put() { localStorage.setItem(KEY, JSON.stringify(notes)); },
     async del() { localStorage.setItem(KEY, JSON.stringify(notes)); },
   };
 
-  /* ---------- lưu ---------- */
+  /* ---------- saving ---------- */
   async function flush() {
     clearTimeout(timer);
     const n = pending;
@@ -46,7 +46,7 @@
     pending = null;
     try { await store.put(n); state("Saved ✓"); } catch (e) { pending ||= n; state("Save failed: " + e.message, true); }
   }
-  /** Đánh dấu ghi chú đã đổi; `soon` = lưu ngay (thao tác nút), không thì chờ 600 ms (đang gõ). */
+  /** Mark a note as changed; `soon` = save now (button action), otherwise wait 600 ms (typing). */
   function changed(n, soon) {
     n.updated_at = now();
     pending = n;
@@ -65,7 +65,7 @@
     ? DOMPurify.sanitize(marked.parse(src, { gfm: true, breaks: true }))
     : `<pre>${esc(src)}</pre>`);
   const TASK = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]/;
-  /** Đổi trạng thái việc thứ i trong nội dung (bỏ qua dòng trong khối ```code```). */
+  /** Toggle the i-th checklist item in the body (skipping lines inside ```code``` blocks). */
   function toggleTask(body, i) {
     let k = -1, fence = false;
     return body.split("\n").map((line) => {
@@ -86,7 +86,7 @@
     changed(cur, true);
   });
 
-  /* ---------- danh sách bên trái ---------- */
+  /* ---------- list (left) ---------- */
   const inView = () => notes.filter((n) => viewOf(n) === ui.view);
   function renderSide() {
     const counts = { all: 0, archive: 0, trash: 0 };
@@ -112,8 +112,8 @@
     const empty = { all: "No notes yet.", archive: "No archived notes.", trash: "Trash is empty." }[ui.view];
     $("#list").innerHTML = shown.map((n) => {
       const snip = n.body
-        .replace(/^\s*\|?[\s:|-]*-{3,}[\s:|-]*\|?\s*$/gm, "")            // dòng kẻ bảng
-        .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s*)?/gm, "")      // gạch đầu dòng, checklist
+        .replace(/^\s*\|?[\s:|-]*-{3,}[\s:|-]*\|?\s*$/gm, "")            // table rule lines
+        .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s*)?/gm, "")      // bullets, checklists
         .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[#>*_`~|]/g, " ")
         .replace(/\s+/g, " ").trim().slice(0, 90);
       return `<li><a href="#${n.id}" class="${n === cur ? "on" : ""}">
@@ -125,7 +125,7 @@
     $("#count").textContent = `${shown.length} note${shown.length === 1 ? "" : "s"}`;
   }
 
-  /* ---------- trình soạn ---------- */
+  /* ---------- editor ---------- */
   function renderMeta() {
     if (!cur) return;
     $("#meta").textContent = `Created ${fmt(cur.created_at)} · Edited ${fmt(cur.updated_at)}`
@@ -160,13 +160,13 @@
     setMode(blank(cur) ? "edit" : ui.mode);
   }
 
-  /** Rời ghi chú đang mở: lưu nốt, bỏ ghi chú mới tạo mà để trống. */
+  /** Leave the open note: flush the save; drop a new note left empty. */
   async function leave() {
     await flush();
     if (cur && blank(cur) && !cur.deleted_at) {
       const n = cur;
       notes = notes.filter((x) => x !== n);
-      try { await store.del(n.id); } catch { /* chưa từng lưu */ }
+      try { await store.del(n.id); } catch { /* never saved */ }
     }
     cur = null;
   }
@@ -180,17 +180,17 @@
     f.hidden = !cur;
     if (cur) {
       renderEditor();
-      if (blank(cur)) f.title.focus({ preventScroll: true }); // mở ghi chú cũ thì không bật bàn phím điện thoại
+      if (blank(cur)) f.title.focus({ preventScroll: true }); // opening an existing note does not pop up the phone keyboard
     }
     renderSide();
   }
   const route = () => show(location.hash.slice(1));
 
-  /* ---------- khởi động ---------- */
+  /* ---------- start-up ---------- */
   if (sb) {
     user = await TN.currentUser();
-    if (!user) { // đăng nhập ở trang chủ; giữ ghi chú đang gửi từ iPhone để nhận sau khi đăng nhập
-      if (location.hash.startsWith("#import")) try { sessionStorage.setItem(PENDING, location.hash); } catch { /* bỏ qua */ }
+    if (!user) { // sign-in happens on the home page; keep a note shared from iPhone to import after sign-in
+      if (location.hash.startsWith("#import")) try { sessionStorage.setItem(PENDING, location.hash); } catch { /* ignore */ }
       location.replace("../"); return;
     }
   }
@@ -199,18 +199,18 @@
     box.hidden = false;
     box.textContent = "Could not load notes: " + e.message
       + (sb ? " — run the notes section of supabase/schema.sql in Supabase (creates the table or adds new columns)." : "");
-    return; // không ghi đè dữ liệu khi đọc lỗi
+    return; // never overwrite data after a failed read
   }
-  // Dọn thùng rác quá hạn
+  // Empty expired trash
   const expired = notes.filter((n) => n.deleted_at && daysLeft(n) === 0);
   if (expired.length) {
     notes = notes.filter((n) => !expired.includes(n));
-    for (const n of expired) { try { await store.del(n.id); } catch { /* thử lại lần sau */ } }
+    for (const n of expired) { try { await store.del(n.id); } catch { /* retry next time */ } }
   }
   $("#notes").hidden = false;
   if (!sb) state("Local mode");
 
-  /* ---------- sự kiện ---------- */
+  /* ---------- events ---------- */
   f.addEventListener("input", (e) => {
     if (!cur || cur.deleted_at || e.target.id === "tagIn") return;
     cur.title = f.title.value;
@@ -225,7 +225,7 @@
     renderEditor(); changed(cur, true);
   };
   $("#btnDel").onclick = async () => {
-    if (blank(cur)) { location.hash = ""; return; } // ghi chú trống: leave() tự bỏ
+    if (blank(cur)) { location.hash = ""; return; } // empty note: leave() drops it
     cur.deleted_at = now();
     changed(cur, true);
     await flush();
@@ -241,7 +241,7 @@
     location.hash = "";
   };
 
-  // Nhãn: Enter hoặc dấu phẩy để thêm; × để bỏ
+  // Tags: Enter or comma to add; × to remove
   function addTags(raw) {
     const add = raw.split(",").map((t) => t.replace(/^#+/, "").trim()).filter(Boolean);
     let n = 0;
@@ -277,9 +277,9 @@
     location.hash = n.id;
   };
 
-  // Sao lưu
+  // Backup
   $("#btnExport").onclick = () => TN.download(`ghi-chu-${TN.today()}.json`, { v: 2, notes });
-  /** Mã cố định cho ghi chú từ iPhone (tiêu đề + ngày tạo) để nhập lại không bị trùng: UUID dạng v5 từ SHA-256. */
+  /** Stable id for an iPhone note (title + creation date) so re-imports do not duplicate: v5-style UUID from SHA-256. */
   async function stableId(key) {
     const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))).slice(0, 16);
     h[6] = (h[6] & 0x0f) | 0x50; h[8] = (h[8] & 0x3f) | 0x80;
@@ -287,19 +287,19 @@
     return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
   }
   const iso = (v) => { const d = new Date(v); return isNaN(d) ? null : d.toISOString(); };
-  /** Ghi chú từ phím tắt iPhone: {title, body, created, modified, folder} → ghi chú của app, gắn nhãn iPhone + thư mục. */
+  /** Note from the iPhone shortcut: {title, body, created, modified, folder} → app note, tagged iPhone + folder. */
   async function fromApple(a) {
     const title = String(a.title ?? "").trim(), body = String(a.body ?? "").replace(/\r\n?/g, "\n");
     const created = iso(a.created) || now(), modified = iso(a.modified) || created;
-    // Notes dùng dòng đầu làm tiêu đề: không có tiêu đề riêng thì lấy dòng đầu; dòng đầu trùng tiêu đề thì bỏ cho gọn
+    // Apple Notes uses the first line as the title: without a title take the first line; drop a first line that repeats the title
     const lines = body.split("\n"), first = (lines[0] || "").replace(/^#+\s*/, "").trim();
     const b = first && (!title || first === title) ? lines.slice(1).join("\n").replace(/^\n+/, "") : body;
     const tags = ["iPhone", ...(a.folder ? [String(a.folder).trim()] : [])].filter(Boolean);
-    // mã cố định theo tiêu đề + ngày tạo gốc (chuỗi thô, để ngày không đọc được vẫn ra cùng mã khi nhập lại)
+    // stable id from title + original creation date (raw string, so an unparseable date still gives the same id)
     return norm({ id: await stableId(`apple-notes|${title || first}|${a.created ?? ""}`), title: title || first || "(Untitled)", body: b, created_at: created, updated_at: modified, tags });
   }
 
-  /** Tạo ghi chú từ chữ gửi sang (phím tắt hoặc nút Dán): dòng đầu = tiêu đề, nhãn #iPhone; cùng nội dung thì không tạo lại. */
+  /** Create a note from shared text (shortcut or Paste button): first line = title, tag #iPhone; identical content is not re-created. */
   async function addShared({ title = "", body = "", folder = "" }, ask) {
     const n = await fromApple({ title, body, folder });
     n.id = await stableId(`apple-share|${n.title}|${n.body}`);
@@ -312,20 +312,20 @@
     location.replace("#" + n.id);
     return true;
   }
-  /** Nhận 1 ghi chú gửi từ phím tắt iPhone qua địa chỉ: …/notes/#import&title=…&body=… (title tùy chọn; body là Markdown).
-      Hash không được gửi lên máy chủ. Gửi lại cùng nội dung thì báo đã có, không tạo bản trùng. */
+  /** Receive one note from the iPhone shortcut via the URL …/notes/#import&title=…&body=… (title optional; body is Markdown).
+      The hash never reaches the server. Sending the same content again reports it exists instead of duplicating. */
   async function takeImport(hash) {
     const q = new URLSearchParams(hash.replace(/^#import[?&]?/, ""));
     const body = q.get("body") || q.get("text") || "", title = q.get("title") || "";
     if (!body.trim() && !title.trim()) { history.replaceState(null, "", location.pathname); return false; }
-    const ok = await addShared({ title, body, folder: q.get("folder") || "" }, true); // từ địa chỉ trang: luôn hỏi trước
+    const ok = await addShared({ title, body, folder: q.get("folder") || "" }, true); // from the page URL: always ask first
     if (!ok) history.replaceState(null, "", location.pathname);
     return ok;
   }
-  // Nút Dán: lấy chữ vừa sao chép (vd chọn hết chữ trong app Notes › Copy) thành ghi chú mới
+  // Paste button: turn the copied text (e.g. Select All in Apple Notes › Copy) into a new note
   $("#btnPaste").onclick = async () => {
     let text = "";
-    try { text = await navigator.clipboard.readText(); } catch { /* trình duyệt chặn đọc bộ nhớ tạm */ }
+    try { text = await navigator.clipboard.readText(); } catch { /* the browser blocked clipboard access */ }
     if (!text.trim()) {
       alert("Could not read the clipboard. Tap New, then long-press in the content box › Paste.");
       return;
@@ -333,7 +333,7 @@
     await addShared({ body: text }, false);
   };
 
-  // + GitHub: dán link repo → ghi chú Tóm tắt + Review (github.js). Đã có thì cập nhật số liệu, giữ phần "Ghi chú của tôi".
+  // + GitHub: paste a repo link → Summary + Review note (github.js). If it exists, refresh the numbers and keep "My notes".
   $("#btnGithub").onclick = async () => {
     const url = prompt("Paste a GitHub repo link (e.g. https://github.com/owner/repo):");
     if (!url) return;
@@ -359,7 +359,7 @@
     b.disabled = false;
   };
 
-  // Dọn sạch thùng rác (xóa vĩnh viễn mọi ghi chú trong thùng rác)
+  // Empty Trash (permanently delete every note in the trash)
   $("#btnEmptyTrash").onclick = async () => {
     const trash = notes.filter((n) => n.deleted_at);
     if (!trash.length || !confirm(`Permanently delete ${trash.length} note${trash.length === 1 ? "" : "s"} in Trash? This cannot be undone.`)) return;
@@ -372,7 +372,7 @@
     renderSide();
   };
   let pend =location.hash.startsWith("#import") ? location.hash : null;
-  try { pend ||= sessionStorage.getItem(PENDING); sessionStorage.removeItem(PENDING); } catch { /* bỏ qua */ }
+  try { pend ||= sessionStorage.getItem(PENDING); sessionStorage.removeItem(PENDING); } catch { /* ignore */ }
   if (pend) await takeImport(pend);
 
   addEventListener("hashchange", () => (location.hash.startsWith("#import") ? takeImport(location.hash) : route()));

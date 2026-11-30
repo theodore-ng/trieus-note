@@ -1,5 +1,5 @@
-"""Gói trang đã build thành procedures/index.html của Trieu's Note (favicon, màu thanh trình duyệt dùng chung).
-Phiên bản ?v= lấy theo style.css trong index.html gốc của Trieu's Note."""
+"""Wrap the built page as Trieu's Note procedures/index.html (shared favicon, browser bar colour).
+The ?v= version is taken from style.css in the root index.html of Trieu's Note."""
 import re, sys
 from pathlib import Path
 src, out = sys.argv[1], sys.argv[2]
@@ -19,7 +19,7 @@ head = f'''<!doctype html>
 <link rel="apple-touch-icon" href="../apple-touch-icon.png?v={v}">
 <style>:root{{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}}body{{margin:0}}img{{max-width:100%}}[hidden]{{display:none!important}}</style>
 '''
-# chuyển <title>/<meta>/<link>/<style> của trang vào <head>, phần còn lại vào <body>
+# move the page's <title>/<meta>/<link>/<style> into <head>, the rest into <body>
 i = body.index('<header>')
 open(out, 'w', encoding='utf-8').write(head + body[:i] + '</head>\n<body>\n' + body[i:] + '\n</body>\n</html>\n')
 print('->', out, 'v' + v)

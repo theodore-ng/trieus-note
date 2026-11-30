@@ -7,21 +7,21 @@
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#f2ede2">
 <meta name="color-scheme" content="light">
-<link rel="icon" href="../logo.svg?v=3.5.1" type="image/svg+xml">
-<link rel="icon" href="../favicon-32.png?v=3.5.1" type="image/png" sizes="32x32">
-<link rel="apple-touch-icon" href="../apple-touch-icon.png?v=3.5.1">
+<link rel="icon" href="../logo.svg?v=3.5.2" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png?v=3.5.2" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png?v=3.5.2">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap">
-<link rel="stylesheet" href="../style.css?v=3.5.1">
+<link rel="stylesheet" href="../style.css?v=3.5.2">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="../config.js?v=3.5.1"></script>
+<script src="../config.js?v=3.5.2"></script>
 </head>
 <body>
 <header>
   <div class="headin">
-    <h1><a class="home" href="../" aria-label="Về trang chủ Trieu's Note" title="Trieu's Note"><img class="logo" src="../logo.svg?v=3.5.1" alt="Trieu's Note"></a>Quản lý tài chính</h1>
+    <h1><a class="home" href="../" aria-label="Về trang chủ Trieu's Note" title="Trieu's Note"><img class="logo" src="../logo.svg?v=3.5.2" alt="Trieu's Note"></a>Quản lý tài chính</h1>
     <div class="row wrap gap">
       <div id="priceStamp"><span class="muted small">Đang tải giá…</span></div>
       <span id="saveState" class="muted small"></span>
@@ -30,7 +30,7 @@
 </header>
 
 <main>
-  <!-- Đăng nhập -->
+  <!-- Sign-in -->
   <section id="login" class="card narrow" hidden>
     <h2>Đăng nhập</h2>
     <form id="loginForm">
@@ -42,7 +42,7 @@
     <p class="muted small">Tài khoản do quản trị viên cấp. Liên hệ quản trị viên nếu quên mật khẩu.</p>
   </section>
 
-  <!-- Lần đầu: thiết lập -->
+  <!-- First run: setup -->
   <section id="setup" class="card" hidden>
     <h2>Thiết lập danh mục</h2>
     <p class="muted" id="setupNote">Dữ liệu chỉ lưu trong trình duyệt này, không gửi lên máy chủ nào. Nhập file sao lưu nếu đã có.</p>
@@ -64,7 +64,7 @@
       <a href="#account"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"/></svg><span>Tài khoản</span></a>
     </nav>
 
-    <!-- ===================== DANH MỤC: THEO DÕI VÀ ĐÁNH GIÁ ===================== -->
+    <!-- ===================== PORTFOLIO: MONITORING & EVALUATION ===================== -->
     <div class="panel" data-tab="portfolio">
       <div class="subnav" role="tablist">
         <button type="button" data-sub="overview">Tổng quan</button>
@@ -72,7 +72,7 @@
         <button type="button" data-sub="performance">Hiệu quả</button>
       </div>
 
-      <!-- Tổng quan -->
+      <!-- Overview -->
       <div class="subpage" data-sub="overview" hidden>
         <section class="kpis">
           <div class="card kpi hero"><span>Giá trị tài sản ròng (NAV)</span><b id="kTotal"></b><small id="kDay"></small><small id="kDayWhy" class="why"></small>
@@ -94,7 +94,7 @@
         </section>
       </div>
 
-      <!-- Nắm giữ &amp; giao dịch -->
+      <!-- Holdings &amp; transactions -->
       <div class="subpage" data-sub="holdings" hidden>
         <p class="muted small">Mỗi loại tài sản một khối: bảng để khớp với số thực tế (sửa xong một ô, bấm ra ngoài là lưu) và các nút giao dịch bên dưới. Thay đổi làm sai lệch giao dịch đã có (vd. giảm số vàng dưới mức đã bán) sẽ bị từ chối.</p>
 
@@ -174,7 +174,7 @@
         </details>
       </div>
 
-      <!-- Hiệu quả -->
+      <!-- Performance -->
       <div class="subpage" data-sub="performance" hidden>
         <section class="card">
           <div class="row between">
@@ -202,7 +202,7 @@
       </div>
     </div>
 
-    <!-- ===================== THỊ TRƯỜNG: NGHIÊN CỨU ===================== -->
+    <!-- ===================== MARKET: RESEARCH ===================== -->
     <div class="panel" data-tab="market" hidden>
       <div class="subnav" role="tablist">
         <button type="button" data-sub="news">Tin tức</button>
@@ -211,7 +211,7 @@
       </div>
       <div class="mktbar"><span id="mktStamp" class="muted small"></span><button type="button" class="ghost" id="mktRefresh">↻ Cập nhật &amp; phân tích lại</button></div>
 
-      <!-- Tin tức -->
+      <!-- News -->
       <div class="subpage" data-sub="news" hidden>
         <section class="card">
           <h2>Chủ đề nóng 7 ngày</h2>
@@ -226,7 +226,7 @@
         </section>
       </div>
 
-      <!-- Vĩ mô &amp; dòng tiền -->
+      <!-- Macro &amp; fund flows -->
       <div class="subpage" data-sub="macro" hidden>
         <section class="card">
           <h2 id="outlookHead">Nhận định vĩ mô</h2>
@@ -283,7 +283,7 @@
         </section>
       </div>
 
-      <!-- Vàng Việt Nam -->
+      <!-- Vietnam gold -->
       <div class="subpage" data-sub="gold" hidden>
         <details class="card acc" id="goldVN" data-k="gv" open>
           <summary><span>Vàng Việt Nam: premium, chênh lệch mua–bán, vùng đáy và kỳ vọng</span><b id="gvSum"></b></summary>
@@ -303,7 +303,7 @@
       </div>
     </div>
 
-    <!-- ===================== CHIẾN LƯỢC: LẬP KẾ HOẠCH ===================== -->
+    <!-- ===================== STRATEGY: PLANNING ===================== -->
     <div class="panel" data-tab="strategy" hidden>
       <div class="subnav" role="tablist">
         <button type="button" data-sub="saa">Phân bổ chiến lược</button>
@@ -311,7 +311,7 @@
         <button type="button" data-sub="taa">Điều chỉnh chiến thuật</button>
       </div>
 
-      <!-- Phân bổ chiến lược -->
+      <!-- Strategic allocation -->
       <div class="subpage" data-sub="saa" hidden>
         <details class="card acc" id="cmeCard" data-k="cme">
           <summary><span>Giả định kỳ vọng thị trường (CME)</span><b>chỉnh được</b></summary>
@@ -328,7 +328,7 @@
         </section>
       </div>
 
-      <!-- Điều chỉnh chiến thuật (taa.js) -->
+      <!-- Tactical allocation (taa.js) -->
       <div class="subpage" data-sub="taa" hidden>
         <section class="card">
           <div class="mktbar">
@@ -340,7 +340,7 @@
         </section>
       </div>
 
-      <!-- Dự phóng -->
+      <!-- Projection -->
       <div class="subpage" data-sub="projection" hidden>
         <details class="card acc" id="cmpCard" data-k="cmp" open>
           <summary><span>Dự phóng: danh mục mục tiêu so với hiện trạng</span><b id="cmpSum"></b></summary>
@@ -357,14 +357,14 @@
       </div>
     </div>
 
-    <!-- ===================== THỰC THI ===================== -->
+    <!-- ===================== EXECUTION ===================== -->
     <div class="panel" data-tab="execution" hidden>
       <div class="subnav" role="tablist">
         <button type="button" data-sub="actions">Việc cần làm</button>
         <button type="button" data-sub="deploy">Giải ngân</button>
       </div>
 
-      <!-- Việc cần làm -->
+      <!-- To-dos -->
       <div class="subpage" data-sub="actions" hidden>
         <section class="card">
           <h2 id="todoHead">Việc cần làm hôm nay</h2>
@@ -403,7 +403,7 @@
         </section>
       </div>
 
-      <!-- Giải ngân -->
+      <!-- Deployment -->
       <div class="subpage" data-sub="deploy" hidden>
         <section class="card">
           <h2>Kế hoạch giải ngân</h2>
@@ -412,14 +412,14 @@
       </div>
     </div>
 
-    <!-- ===================== TÀI KHOẢN ===================== -->
+    <!-- ===================== ACCOUNT ===================== -->
     <div class="panel" data-tab="account" hidden>
       <div class="subnav" role="tablist">
         <button type="button" data-sub="user">Người dùng &amp; sao lưu</button>
         <button type="button" data-sub="about">Giới thiệu</button>
       </div>
 
-      <!-- Người dùng &amp; sao lưu -->
+      <!-- User &amp; backup -->
       <div class="subpage" data-sub="user" hidden>
         <section class="card">
           <h2>Người dùng</h2>
@@ -448,7 +448,7 @@
         </section>
       </div>
 
-      <!-- Giới thiệu -->
+      <!-- About -->
       <div class="subpage" data-sub="about" hidden>
       <section class="card about">
         <h2>Quản lý tài chính</h2>
@@ -497,11 +497,11 @@
     </div>
   </div>
 </main>
-<script src="plan.js?v=3.5.1"></script>
-<script src="taa.js?v=3.5.1"></script>
-<script src="macro.js?v=3.5.1"></script>
-<script src="invest.js?v=3.5.1"></script>
-<script src="app.js?v=3.5.1"></script>
-<script src="tabs.js?v=3.5.1"></script>
+<script src="plan.js?v=3.5.2"></script>
+<script src="taa.js?v=3.5.2"></script>
+<script src="macro.js?v=3.5.2"></script>
+<script src="invest.js?v=3.5.2"></script>
+<script src="app.js?v=3.5.2"></script>
+<script src="tabs.js?v=3.5.2"></script>
 </body>
 </html>

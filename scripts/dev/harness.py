@@ -1,32 +1,32 @@
-r"""Bản thử web app Trieu's Note để kiểm tra bằng Edge headless (không đụng repo, không dùng dữ liệu thật).
+r"""Test build of the Trieu's Note web app for checking with Edge headless (does not touch the repo, no real data).
 
-Cách dùng (Git Bash, từ gốc dự án Trieu's Note, thư mục chứa .venv):
-  .venv/Scripts/python webapp/scripts/dev/harness.py <thư mục đích> ['<biểu thức JS cần đọc>']
-  (cd <thư mục đích> && python -m http.server 8768 &)
+Usage (Git Bash, from the Trieu's Note project root, the folder holding .venv):
+  .venv/Scripts/python webapp/scripts/dev/harness.py <target dir> ['<JS expression to read>']
+  (cd <target dir> && python -m http.server 8768 &)
   EDGE="/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
   timeout 60 "$EDGE" --headless=new --disable-gpu --virtual-time-budget=12000 \
     --dump-dom "http://localhost:8768/finance/index.html?lotdate=2020-01-15#portfolio" | grep -o 'data-err="[^"]*"\|data-probe="[^"]*"'
   timeout 60 "$EDGE" --headless=new --disable-gpu --virtual-time-budget=12000 --window-size=1100,760 \
     --screenshot=shot.png "http://localhost:8768/finance/index.html#portfolio"
 
-- Luôn bọc Edge bằng `timeout`. Edge headless không dựng trang hẹp hơn ~495px: muốn xem bản điện thoại dùng --window-size=520,…
-- Trang: index.html (trang chủ), notes/index.html (Ghi chú: n1 có Markdown/checklist/bảng + nhãn, n2–n3 thường,
-  n4 lưu trữ, n5 trong thùng rác, n6 thùng rác quá 30 ngày phải tự xóa; mở một ghi chú bằng #n1),
-  finance/index.html (Quản lý tài chính).
-- Tham số URL của finance: lotdate=YYYY-MM-DD (ngày mua lô vàng mẫu), prof=balanced|aggressive, dep=1 (thêm nạp 100 tr),
-  subs={"tab":"mục con"} (đã URL-encode) để mở đúng mục con.
-- data-err = lỗi JS; data-probe = kết quả biểu thức JS truyền vào (đọc sau 5 giây), có ở cả 3 trang.
-- Dữ liệu mẫu tài chính: 10 lượng SJC giá vốn 66 tr, 200 tr tiền mặt, đã bán 2 lượng ngày 2026-11-10.
-  Đọc data/ local, không gọi Supabase (config.js để trống = chế độ cục bộ).
+- Always wrap Edge in `timeout`. Edge headless does not render narrower than ~495px: for the phone layout use --window-size=520,… (or a 375px iframe)
+- Pages: index.html (home), notes/index.html (Notes: n1 has Markdown/checklist/table + tags, n2–n3 plain,
+  n4 archived, n5 in the trash, n6 in the trash for over 30 days and must be auto-deleted; open a note with #n1),
+  finance/index.html (Finance). Rounds (rounds/) runs in local mode with empty storage; tests inject data themselves.
+- Finance URL parameters: lotdate=YYYY-MM-DD (purchase date of the sample gold lot), prof=balanced|aggressive, dep=1 (adds a 100M deposit),
+  subs={"tab":"sub-section"} (URL-encoded) to open a given sub-section.
+- data-err = JS errors; data-probe = result of the JS expression passed in (read after 5 s), on all 3 pages.
+- Sample finance data: 10 lượng SJC at a cost of 66M, 200M cash, 2 lượng sold on 2026-11-10.
+  Reads the local data/, never calls Supabase (empty config.js = local mode).
 """
 import os, re, shutil, sys
 
-W = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # gốc repo webapp/ (file này ở scripts/dev/)
+W = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # root of the webapp/ repo (this file is in scripts/dev/)
 U = os.path.abspath(sys.argv[1])
 probe = sys.argv[2] if len(sys.argv) > 2 else "''"
 
 shutil.copytree(W, U, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git", "__pycache__"))
-open(os.path.join(U, "config.js"), "w", encoding="utf-8").write("window.QV_CONFIG = {};\n")  # chế độ cục bộ
+open(os.path.join(U, "config.js"), "w", encoding="utf-8").write("window.QV_CONFIG = {};\n")  # local mode
 for f, pat, rep in (("finance/app.js", r"^const PRICE_URLS = .*$", 'const PRICE_URLS = ["../data/prices.json"];'),
                     ("finance/macro.js", r"^const RAW = .*$", 'const RAW = "../data/";')):
     p = os.path.join(U, f)
@@ -58,7 +58,7 @@ localStorage.setItem("trieusnote_notes_v1", JSON.stringify([
   {id:"n6",title:"Quá hạn thùng rác",body:"Xóa 31 ngày trước, phải tự xóa hẳn",deleted_at:ago(31),created_at:"2026-09-01T02:00:00Z",updated_at:"2026-09-02T02:00:00Z"}]));</script>
 '''
 
-# (trang, dữ liệu mẫu chèn trước script đầu tiên của app)
+# (page, sample data injected before the app's first script)
 for rel, seed, before in (("index.html", "", '<script src="core.js'),
                           ("notes/index.html", NOTES, '<script src="../core.js'),
                           ("finance/index.html", FINANCE, '<script src="plan.js')):

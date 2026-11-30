@@ -1,7 +1,7 @@
-"""Cập nhật data/prices.json: giá SJC (PNJ), vàng thế giới, USD/VND. Chạy bởi GitHub Actions.
+"""Update data/prices.json: SJC gold (PNJ), world gold, USD/VND. Run by GitHub Actions.
 
-Không chứa dữ liệu cá nhân. Lần chạy đầu tự điền 1 năm lịch sử: giá thế giới thật,
-giá SJC ước tính = thế giới quy đổi × (1 + premium của lần đo thật đầu tiên), đánh dấu est=true.
+No personal data. The first run backfills one year of history: real world prices,
+SJC estimated = converted world price × (1 + premium of the first real reading), flagged est=true.
 """
 import json
 import re
@@ -18,7 +18,7 @@ VN = timezone(timedelta(hours=7))
 
 
 def world(days: int) -> dict:
-    """{date: (xau_usd, usdvnd)} theo ngày giao dịch."""
+    """{date: (xau_usd, usdvnd)} per trading day."""
     out = {}
     g = yf.Ticker("GC=F").history(period=f"{days}d")["Close"]
     fx = yf.Ticker("VND=X").history(period=f"{days}d")["Close"]
@@ -32,7 +32,7 @@ def world(days: int) -> dict:
 
 
 def pnj() -> dict | None:
-    """Giá PNJ, đổi nghìn VND/chỉ -> triệu VND/lượng."""
+    """PNJ price, converted from thousand VND/chỉ to million VND/lượng."""
     try:
         rows = requests.get("https://edge-api.pnj.io/ecom-frontend/v1/get-gold-price?zone=00",
                             headers=H, timeout=20).json()["data"]
@@ -40,18 +40,18 @@ def pnj() -> dict | None:
         f = lambda v: round(float(v) * 10 / 1000, 2)  # noqa: E731
         return {"sjc_buy": f(m["SJC"]["giamua"]), "sjc_sell": f(m["SJC"]["giaban"]),
                 "ring_buy": f(m["N24K"]["giamua"]), "ring_sell": f(m["N24K"]["giaban"])}
-    except Exception as e:  # nguồn VN có thể chặn IP nước ngoài: giữ giá cũ, đánh dấu ước tính
+    except Exception as e:  # Vietnamese sources may block foreign IPs: keep the old price, flag it as estimated
         print("PNJ lỗi:", e)
         return None
 
 
 SJC_URL = "https://sjc.com.vn/GoldPrice/Services/PriceService.ashx"
-SJC_IDS = {"sjc": 1, "ring": 49}  # 1 = SJC 1L/10L/1KG, 49 = nhẫn SJC 99,99% (chi nhánh Hồ Chí Minh)
+SJC_IDS = {"sjc": 1, "ring": 49}  # 1 = SJC 1L/10L/1KG bars, 49 = SJC 99.99% rings (Ho Chi Minh City branch)
 
 
 def sjc_history(start, end) -> dict:
-    """Lịch sử giá thật từ SJC: {ngày: {sjc_buy, sjc_sell, ring_buy, ring_sell}} triệu VND/lượng,
-    lấy lần niêm yết cuối mỗi ngày. API chỉ cho xem < 90 ngày mỗi lần nên chia đoạn 60 ngày."""
+    """Real price history from SJC: {day: {sjc_buy, sjc_sell, ring_buy, ring_sell}} in million VND/lượng,
+    taking the last listing of each day. The API only allows < 90 days per request, so fetch in 60-day chunks."""
     out = {}
     for key, gid in SJC_IDS.items():
         a = start
@@ -66,7 +66,7 @@ def sjc_history(start, end) -> dict:
                 d = datetime.fromtimestamp(ts / 1000, VN).strftime("%Y-%m-%d")
                 out.setdefault(d, {}).update({f"{key}_buy": round(r["BuyValue"] / 1e6, 2), f"{key}_sell": round(r["SellValue"] / 1e6, 2)})
             a = b + timedelta(days=1)
-    # SJC chỉ ghi khi đổi giá: ngày không có dòng nào = giữ giá lần niêm yết trước
+    # SJC only records price changes: a day without rows keeps the previous listing
     last, d = {}, start
     while d <= end:
         k = d.strftime("%Y-%m-%d")
@@ -93,13 +93,13 @@ def main():
 
     today = datetime.now(VN).strftime("%Y-%m-%d")
     p = pnj()
-    if today not in hist:  # cuối tuần: vàng TG không giao dịch, lấy phiên gần nhất
+    if today not in hist:  # weekend: world gold does not trade, use the latest session
         last = hist[max(hist)]
         hist[today] = {"d": today, "xau": last["xau"], "fx": last["fx"], "world": last["world"]}
     if p:
         hist[today].update(p, est=False)
 
-    # Ngày còn giá ước tính: thay bằng giá thật từ SJC (để biểu đồ premium/chênh lệch mua–bán có nghĩa)
+    # Days still holding estimated prices: replace with real SJC prices (so the premium / spread charts mean something)
     need = sorted(d for d in hist if hist[d].get("est") is not False)
     if need:
         try:
@@ -111,7 +111,7 @@ def main():
                     hist[d].update(v, est=False, src="SJC")
                     filled += 1
             print(f"SJC: điền {filled}/{len(need)} ngày còn ước tính")
-        except Exception as e:  # SJC có thể chặn IP nước ngoài: giữ cách ước tính cũ
+        except Exception as e:  # SJC may block foreign IPs: keep the old estimation
             print("SJC lỗi:", e)
 
     days = sorted(hist)
@@ -119,7 +119,7 @@ def main():
     p0 = real[0]["sjc_buy"] / real[0]["world"] - 1 if real else 0.09
     s0 = real[0]["sjc_sell"] / real[0]["world"] - 1 if real else 0.12
     prev = None
-    for d in days:  # điền giá SJC còn thiếu: trước lần đo thật đầu tiên ước tính theo premium, sau đó giữ giá gần nhất
+    for d in days:  # fill missing SJC prices: before the first real reading estimate from the premium, after it carry the latest price forward
         h = hist[d]
         if h.get("est") is False:
             prev = h
@@ -139,7 +139,7 @@ def main():
 
 
 MACRO = OUT.parent / "macro.json"
-MARKETS = [  # (khóa, tên, ticker Yahoo, đơn vị: "%" thay đổi theo %, "pt" thay đổi theo điểm)
+MARKETS = [  # (key, name, Yahoo ticker, unit: "%" = percent change, "pt" = point change)
     ("gold", "Vàng", "GC=F", "%"), ("silver", "Bạc", "SI=F", "%"), ("btc", "Bitcoin", "BTC-USD", "%"),
     ("spx", "S&P 500", "^GSPC", "%"), ("em", "Cổ phiếu mới nổi (EEM)", "EEM", "%"), ("oil", "Dầu WTI", "CL=F", "%"),
     ("copper", "Đồng", "HG=F", "%"), ("dxy", "USD (DXY)", "DX-Y.NYB", "%"), ("usdvnd", "USD/VND", "VND=X", "%"),
@@ -173,7 +173,7 @@ def update_macro():
             out["markets"][key] = {"name": name, **series_stats(s, unit)}
         except Exception as e:
             print("Yahoo lỗi", t, e)
-    try:  # VN-Index từ VNDirect (có thể chặn IP nước ngoài)
+    try:  # VN-Index from VNDirect (may block foreign IPs)
         import pandas as pd
         now = int(datetime.now().timestamp())
         j = requests.get("https://dchart-api.vndirect.com.vn/dchart/history", headers=H, timeout=20,
@@ -194,7 +194,7 @@ def update_macro():
             out["fred"][sid] = item
         except Exception as e:
             print("FRED lỗi", sid, e)
-    try:  # lạm phát VN theo năm (World Bank)
+    try:  # Vietnam annual inflation (World Bank)
         j = requests.get("https://api.worldbank.org/v2/country/VNM/indicator/FP.CPI.TOTL.ZG?format=json&per_page=30",
                          headers=H, timeout=30).json()[1]
         out["vnCpiAnnual"] = sorted([[int(r["date"]), round(r["value"], 2)] for r in j if r["value"] is not None and int(r["date"]) >= 2010])
@@ -208,5 +208,5 @@ if __name__ == "__main__":
     main()
     try:
         update_macro()
-    except Exception as e:  # lỗi vĩ mô không được chặn cập nhật giá
+    except Exception as e:  # a macro error must not block the price update
         print("Macro lỗi:", e)

@@ -1,7 +1,7 @@
-"""Trích quy trình từ PDF "Hướng dẫn quy trình kỹ thuật về Tuần hoàn" (Bộ Y tế 2025) theo moh_map.json → byt.json.
-Dùng: python moh2procs.py moh_map.json <thư mục chứa PDF> byt.json
-Mỗi mục: {t, h (HTML cùng định dạng với docx2procs: p.h2/p.h3/p.li), ref, url, vol, n, cr?, rel?, g?}.
-Chữ trích tự động từ PDF: đoạn văn được nối lại theo dấu câu, bảng biểu có thể lệch dòng."""
+"""Extract procedures from the PDFs "Hướng dẫn quy trình kỹ thuật về Tuần hoàn" (Ministry of Health 2025) per moh_map.json → moh.json.
+Usage: python moh2procs.py moh_map.json <folder with the PDFs> moh.json
+Each item: {t, h (HTML in the same format as docx2procs: p.h2/p.h3/p.li), ref, url, vol, n, cr?, rel?, g?}.
+Text is extracted automatically from the PDF: paragraphs are re-joined by punctuation, tables may be misaligned."""
 import html, json, os, re, sys
 from pypdf import PdfReader
 
@@ -20,20 +20,20 @@ def load(vol):
     for p in PdfReader(f).pages:
         for l in (p.extract_text() or "").split("\n"):
             s = l.strip()
-            if not s or re.fullmatch(r"\d{1,3}", s):  # dòng trống, số trang
+            if not s or re.fullmatch(r"\d{1,3}", s):  # blank line, page number
                 continue
             lines.append(s)
-    # bỏ phần mục lục: nội dung bắt đầu sau lần cuối "DANH MỤC CÁC TỪ VIẾT TẮT" + bảng viết tắt; tìm tiêu đề quy trình từ sau đó
+    # skip the table of contents: content starts after the last "DANH MỤC CÁC TỪ VIẾT TẮT" + abbreviations table; look for procedure titles after that
     start = max(i for i, l in enumerate(lines) if l.startswith("DANH MỤC CÁC TỪ VIẾT TẮT"))
     return lines[start:]
 
 def find(lines, n):
-    """Vị trí tiêu đề quy trình n (dòng in hoa '<n>. ...' ngay trước '1. ĐẠI CƯƠNG') và hết ở tiêu đề kế tiếp."""
+    """Position of the title of procedure n (upper-case line '<n>. ...' right before '1. ĐẠI CƯƠNG'), ending at the next title."""
     heads = []
     for i, l in enumerate(lines):
         m = re.match(r"^(\d{1,3})\.\s+(\S.*)$", l)
         if m and UP(m.group(2)) and not re.match(r"^\d{1,2}\.\s+(ĐẠI CƯƠNG|CHỈ ĐỊNH|CHỐNG CHỈ ĐỊNH|THẬN TRỌNG|CHUẨN BỊ|TIẾN HÀNH|THEO DÕI|TÀI LIỆU)", l):
-            # phải có '1. ĐẠI CƯƠNG' trong vài dòng sau
+            # '1. ĐẠI CƯƠNG' must follow within a few lines
             if any(re.match(r"^1\.\s+ĐẠI CƯƠNG", x) for x in lines[i + 1:i + 6]):
                 heads.append((int(m.group(1)), i))
     pos = [i for k, i in heads if k == n]
@@ -63,7 +63,7 @@ def to_html(body):
         elif re.match(r"^[a-zđ]\)\s", l) or re.match(r"^Bước \d", l):
             blocks.append(["li", l, 0])
         elif blocks and blocks[-1][0] in ("p", "li") and not re.search(r"[.:;!?]$", blocks[-1][1]):
-            blocks[-1][1] += " " + l  # dòng tiếp theo của cùng đoạn
+            blocks[-1][1] += " " + l  # continuation of the same paragraph
         elif blocks and blocks[-1][0] in ("h2", "h3") and not UP(l) and blocks[-1][1].endswith(("và", "của", ",")):
             blocks[-1][1] += " " + l
         else:

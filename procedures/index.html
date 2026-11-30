@@ -6,9 +6,9 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#f2ede2">
 <meta name="color-scheme" content="light">
-<link rel="icon" href="../logo.svg?v=3.5.1" type="image/svg+xml">
-<link rel="icon" href="../favicon-32.png?v=3.5.1" type="image/png" sizes="32x32">
-<link rel="apple-touch-icon" href="../apple-touch-icon.png?v=3.5.1">
+<link rel="icon" href="../logo.svg?v=3.5.2" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png?v=3.5.2" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png?v=3.5.2">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
 <title>Danh mục kỹ thuật · Trieu's Note</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,7 +17,7 @@
 <style>
 /* Layout: one narrow column, sticky search band on top, result cards that expand in place */
 :root {
-  /* Theme Trieu's Note: nền giấy kem, mực nâu đen, nhấn đỏ gạch nung. Chỉ có giao diện sáng. */
+  /* Trieu's Note theme: cream paper, brown-black ink, brick-red accent. Light theme only. */
   color-scheme: light;
   --bg: #f2ede2; --surface: #fbf8f1; --ink: #2b2620; --muted: #7a7264; --line: #e0d8c7;
   --accent: #b5532c; --accent-soft: #f3e2d6; --mark: #f1d88f; --mark-ink: #2b2620;
@@ -233,7 +233,7 @@ dd.mono { font-family: var(--mono); font-size: 12.5px; }
 <header>
   <div class="wrap">
     <div class="brand">
-      <h1><a class="home" href="../" aria-label="Về trang chủ Trieu's Note" title="Trieu's Note"><img class="logo" src="../logo.svg?v=3.5.1" alt="Trieu's Note"></a>Danh mục kỹ thuật</h1>
+      <h1><a class="home" href="../" aria-label="Về trang chủ Trieu's Note" title="Trieu's Note"><img class="logo" src="../logo.svg?v=3.5.2" alt="Trieu's Note"></a>Danh mục kỹ thuật</h1>
       <span class="src">QĐ 7603 · TT13</span>
     </div>
   </div>
@@ -340,7 +340,7 @@ function money(v) { if (v === '' || v === null) return '—'; return typeof v ==
 function kindOf(l) { return l ? l[0].toUpperCase() : ''; }
 function loaiLabel(l) { return l.replace('DB', 'ĐB').replace('BD', 'ĐB'); }
 
-// ---- Giải thích theo văn bản (kiểm tra 20/11/2026; tóm tắt nguồn ở mục Văn bản tham chiếu)
+// ---- Explanations from the legal texts (checked 20/11/2026; source summaries in the "Văn bản tham chiếu" section)
 const TUYEN = { A: 'tuyến trung ương', B: 'tuyến tỉnh', C: 'tuyến huyện', D: 'tuyến xã' };
 const LOAI = [
   ['đặc biệt', 'rất phức tạp, rất nguy hiểm đến tính mạng, phần lớn làm ở tuyến trung ương, thường 3–4 giờ trở lên'],
@@ -348,8 +348,8 @@ const LOAI = [
   ['loại II', 'ít nguy hiểm hơn loại I, chủ yếu làm ở tuyến trung ương, tỉnh và một số cơ sở tuyến huyện, thường 1–3 giờ'],
   ['loại III', 'ít nguy hiểm hơn loại II, chủ yếu làm ở tuyến huyện, thường 1–2 giờ'],
 ];
-// Chuyên khoa TT50 theo số La Mã của chương; định mức nhân lực tối đa/ca (TT50/2014 Phụ lục 1):
-// [ĐB, I, II, III], mỗi ô [chính, phụ, gây mê chính, phụ mê, giúp việc, tổng]; null = nguồn không tách được, không hiển thị
+// TT50 specialty by the chapter's Roman numeral; maximum staffing per case (TT50/2014 Appendix 1):
+// [ĐB, I, II, III], each cell [lead, assistant, lead anaesthetist, anaesthesia assistant, helper, total]; null = not separable in the source, not shown
 const CK = {"I": "Hồi sức cấp cứu và chống độc", "II": "Nội khoa", "III": "Nhi khoa", "IV": "Lao", "V": "Da liễu", "VI": "Tâm thần", "VII": "Nội tiết", "VIII": "Y học cổ truyền", "IX": "Gây mê hồi sức", "X": "Ngoại khoa", "XI": "Bỏng", "XII": "Ung bướu", "XIII": "Phụ sản", "XIV": "Mắt", "XV": "Tai Mũi Họng", "XVI": "Răng Hàm Mặt", "XVII": "Phục hồi chức năng", "XVIII": "Điện quang", "XIX": "Y học hạt nhân", "XX": "Nội soi chẩn đoán can thiệp", "XXI": "Thăm dò chức năng", "XXII": "Huyết học truyền máu", "XXIII": "Hóa sinh", "XXIV": "Vi sinh", "XXV": "Giải phẫu bệnh", "XXVI": "Vi phẫu", "XXVII": "Phẫu thuật nội soi", "XXVIII": "Phẫu thuật tạo hình thẩm mỹ"};
 const NL = { P: {"I": [[2, 5, 0, 0, 1, 8], [2, 4, 0, 0, 1, 7], [1, 4, 0, 0, 1, 6], [1, 3, 0, 0, 1, 5]], "II": [[2, 5, 0, 0, 1, 8], [2, 4, 0, 0, 1, 7], [1, 4, 0, 0, 1, 6], [1, 3, 0, 0, 1, 5]], "III": [[1, 4, 1, 1, 1, 8], [1, 3, 1, 0, 1, 6], [1, 3, 1, 0, 1, 6], [1, 3, 1, 0, 1, 6]], "IV": [[1, 4, 1, 1, 1, 8], [1, 3, 1, 1, 1, 7], [1, 3, 1, 0, 1, 6], [1, 2, 1, 0, 1, 5]], "V": [[1, 4, 1, 1, 1, 8], [1, 2, 1, 1, 1, 6], [1, 2, 1, 0, 1, 5], [1, 1, 1, 0, 0, 3]], "VII": [[1, 3, 1, 1, 1, 7], [1, 2, 1, 1, 1, 6], [1, 2, 1, 1, 1, 6], [1, 2, 1, 1, 1, 6]], "X": [[1, 3, 1, 2, 1, 8], [1, 3, 1, 2, 1, 8], [1, 2, 1, 2, 1, 7], [1, 2, 1, 2, 1, 7]], "XI": [[1, 3, 1, 2, 1, 8], [1, 2, 1, 2, 1, 7], [1, 2, 1, 2, 1, 7], [1, 2, 1, 1, 1, 6]], "XII": [[1, 3, 1, 1, 1, 7], [1, 3, 1, 1, 1, 7], [1, 2, 1, 0, 1, 5], [1, 2, 1, 0, 1, 5]], "XIII": [[1, 4, 1, 1, 1, 8], [1, 3, 1, 0, 1, 6], [1, 3, 1, 0, 1, 6], [1, 3, 1, 0, 1, 6]], "XIV": [[1, 3, 1, 0, 1, 6], [1, 3, 1, 0, 1, 6], [1, 2, 1, 0, 1, 5], [1, 2, 1, 0, 1, 5]], "XV": [[1, 4, 1, 1, 1, 8], [1, 2, 1, 1, 1, 6], [1, 2, 1, 1, 1, 6], [1, 2, 1, 1, 1, 6]], "XVI": [[1, 4, 1, 1, 1, 8], [1, 3, 1, 1, 1, 7], [1, 3, 1, 1, 1, 7], [1, 3, 1, 0, 1, 6]], "XX": [[1, 3, 1, 0, 1, 6], [1, 2, 1, 0, 1, 5], [1, 1, 1, 0, 1, 4], [1, 1, 1, 0, 1, 4]], "XXVII": [[1, 4, 1, 2, 1, 9], [1, 4, 1, 2, 1, 9], [1, 3, 1, 2, 1, 8], [1, 3, 1, 2, 1, 8]], "XXVIII": [[1, 3, 1, 1, 1, 7], [1, 3, 1, 1, 1, 7], [1, 3, 1, 0, 1, 6], null]}, T: {"I": [[1, 3, 1, 0, 1, 6], [1, 1, 1, 0, 1, 4], [1, 1, 0, 0, 1, 3], [1, 1, 0, 0, 0, 2]], "II": [[1, 3, 1, 0, 1, 6], [1, 1, 1, 0, 1, 4], [1, 1, 0, 0, 1, 3], [1, 1, 0, 0, 0, 2]], "III": [[1, 2, 0, 0, 1, 4], [1, 2, 0, 0, 0, 3], [1, 2, 0, 0, 0, 3], [1, 2, 0, 0, 0, 3]], "V": [[1, 2, 1, 0, 1, 5], [1, 1, 1, 0, 1, 4], [1, 1, 0, 0, 0, 2], [1, 1, 0, 0, 0, 2]], "VII": [[1, 1, 1, 0, 1, 4], [1, 1, 1, 0, 1, 4], [1, 1, 1, 0, 0, 3], [1, 1, 0, 0, 0, 2]], "IX": [[1, 2, 0, 0, 1, 4], [1, 2, 0, 0, 1, 4], [1, 1, 0, 0, 0, 2], [1, 1, 0, 0, 0, 2]], "X": [[1, 2, 1, 0, 1, 5], [1, 2, 1, 0, 1, 5], [1, 1, 1, 0, 0, 3], [1, 1, 1, 0, 0, 3]], "XI": [[1, 2, 1, 0, 1, 5], [1, 2, 1, 0, 1, 5], [1, 1, 1, 0, 1, 4], [1, 1, 1, 0, 0, 3]], "XII": [[1, 1, 1, 0, 0, 3], [1, 1, 0, 0, 0, 2], [1, 1, 0, 0, 0, 2], [1, 1, 0, 0, 0, 2]], "XIII": [[1, 2, 1, 0, 0, 4], [1, 2, 0, 0, 0, 3], [1, 2, 0, 0, 0, 3], [1, 2, 0, 0, 0, 3]], "XIV": [[1, 2, 1, 0, 1, 5], [1, 2, 1, 0, 1, 5], [1, 1, 1, 0, 1, 4], [1, 1, 0, 0, 1, 3]], "XV": [null, [1, 2, 0, 0, 0, 3], [1, 2, 0, 0, 0, 3], [1, 2, 0, 0, 0, 3]], "XVI": [[1, 2, 1, 0, 1, 5], [1, 2, 1, 0, 1, 5], [1, 2, 0, 0, 1, 4], [1, 2, 0, 0, 1, 4]], "XVII": [[1, 1, 0, 0, 1, 3], [1, 1, 0, 0, 1, 3], [1, 1, 0, 0, 0, 2], [1, 0, 0, 0, 0, 1]], "XVIII": [[1, 2, 1, 0, 1, 5], [1, 1, 1, 0, 1, 4], [1, 1, 1, 0, 0, 3], [1, 1, 0, 0, 0, 2]], "XIX": [[2, 3, 0, 0, 0, 5], [2, 2, 0, 0, 0, 4], null, null], "XX": [[1, 3, 1, 0, 1, 6], [1, 2, 1, 0, 1, 5], [1, 1, 1, 0, 1, 4], [1, 1, 1, 0, 0, 3]], "XXI": [[1, 1, 1, 0, 1, 4], [1, 2, 0, 0, 0, 3], [1, 2, 0, 0, 0, 3], [1, 1, 0, 0, 0, 2]], "XXII": [[1, 2, 0, 0, 1, 4], [1, 2, 0, 0, 1, 4], [1, 2, 0, 0, 0, 3], [1, 1, 0, 0, 0, 2]], "XXVIII": [[1, 2, 1, 0, 1, 5], [1, 2, 1, 0, 1, 5], [1, 1, 1, 0, 1, 4], [1, 1, 1, 0, 1, 4]]} };
 function staff(n, k) {
@@ -419,7 +419,7 @@ function search() {
 }
 
 function row(label, val, cls) { return val === '' || val == null ? '' : `<dt>${label}</dt><dd${cls ? ` class="${cls}"` : ''}>${val}</dd>`; }
-// Phạm vi BHYT: có giá TT13 = thuộc danh mục giá BHYT; tách ghi chú thành phần tính riêng / điều kiện / đã gồm
+// BHYT scope: a TT13 price = on the BHYT price list; split the note into billed-separately / conditions / included parts
 const BH_COND = /không thanh toán|chỉ thanh toán|chỉ áp dụng|không thu quá|áp dụng (với|đối với|cho) (người bệnh|bệnh nhân|bệnh|trường hợp)|đối với người bệnh/i;
 const BH_CACHE = new Map();
 function bh(r) {
@@ -427,7 +427,7 @@ function bh(r) {
   const src = [r[F.gc13] || r[F.gc39]];
   if (r[F.pl4_13] && !src[0].includes(r[F.pl4_13])) src.push(r[F.pl4_13]);
   const excl = [], cond = [], incl = [];
-  // tách câu theo . ; nhưng không cắt trong ngoặc; NFC để so khớp dấu tiếng Việt
+  // split sentences on . ; but not inside brackets; NFC so Vietnamese diacritics compare correctly
   const parts = []; let cur = '', depth = 0;
   for (const ch of src.join(' ').normalize('NFC')) {
     if (ch === '(') depth++; else if (ch === ')') depth = Math.max(0, depth - 1);
@@ -443,7 +443,7 @@ function bh(r) {
       excl.push(x.slice(m.index + m[0].length));
     } else if (/^(đã )?bao gồm/i.test(x)) incl.push(x.replace(/^(đã )?bao gồm( cả)?\s*/i, ''));
     else if (/thanh toán|áp dụng|không thu|tính theo|mỗi|lần/i.test(x)) cond.push(x);
-    else if (excl.length && /^[a-zà-ỹđ0-9]/.test(x)) excl[excl.length - 1] += '. ' + x; // phần tiếp của danh sách chưa bao gồm
+    else if (excl.length && /^[a-zà-ỹđ0-9]/.test(x)) excl[excl.length - 1] += '. ' + x; // continuation of the "not included" list
     else cond.push(x);
   }
   const o = { has: typeof r[F.g13] === 'number', excl, cond, incl, strict: cond.some(c => BH_COND.test(c)) };

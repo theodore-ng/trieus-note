@@ -1,14 +1,14 @@
 "use strict";
-/* Điều chỉnh chiến thuật (TAA, CFA Level III: tactical asset allocation) quanh phân bổ chiến lược (SAA, plan.js).
-   Chấm điểm tín hiệu thị trường cho từng lớp (+1 thuận / −1 nghịch) → nghiêng tỷ trọng tối đa ±TAA_BAND điểm %,
-   tổng mức nghiêng = 0 (phần dư vào tiền mặt + tiết kiệm), giữ ràng buộc IPS (bounds()).
-   Chỉ khi người dùng bấm "Áp dụng" mới lưu mức nghiêng vào S.settings.tilt; targetMix() cộng mức nghiêng đó vào SAA hiện hành,
-   nên SAA vẫn tự cập nhật theo CME. Vệ tinh không nghiêng (CFA giả định alpha = 0). Dùng tiện ích của app.js, macro.js, plan.js. */
-const TAA_BAND = 5;     // điểm % tối đa mỗi lớp
-const TAA_REVIEW = 90;  // ngày: sau đó nhắc xem lại
+/* Tactical asset allocation (TAA, CFA Level III) around the strategic allocation (SAA, plan.js).
+   Scores market signals per class (+1 favourable / −1 unfavourable) → tilts weights by at most ±TAA_BAND percentage points,
+   total tilt = 0 (the remainder goes to cash + savings), keeping the IPS constraints (bounds()).
+   Tilts are saved to S.settings.tilt only when the user taps "Áp dụng" (Apply); targetMix() adds them to the current SAA,
+   so the SAA still updates with the CME. Satellite is not tilted (CFA assumes alpha = 0). Uses helpers from app.js, macro.js, plan.js. */
+const TAA_BAND = 5;     // max percentage points per class
+const TAA_REVIEW = 90;  // days: after that, remind to review
 const TAA_KEYS = ["liquid", "bond", "equity", "gold"];
 
-/** Tín hiệu cho từng lớp. Một số tín hiệu (VN-Index/MA200, suy thoái) đã nằm trong CME của SAA nên không lặp lại ở cổ phiếu. */
+/** Signals per class. Some signals (VN-Index/MA200, recession) are already in the SAA's CME, so they are not repeated for equity. */
 function taaSignals() {
   const sig = { liquid: [], bond: [], equity: [], gold: [] };
   const add = (k, name, value, dir, why) => sig[k].push({ name, value, dir, why });
@@ -16,14 +16,14 @@ function taaSignals() {
   const ph = cyclePhase();
   const rec = recessionChecks().reduce((s, x) => s + (x.level === "alert" ? 2 : x.level === "warn" ? 1 : 0), 0);
 
-  // Vàng: bảng yếu tố vàng VN (Thị trường › Vàng Việt Nam) + trạng thái đáy sau đỉnh
+  // Gold: the Vietnam gold factor table (Market › Vietnam gold) + post-peak bottom status
   const g = goldStats();
   if (g) goldFactors(g).forEach((f) => add("gold", f.name, f.value, f.dir, f.why));
   const b = goldBottom();
   if (b && b.dd <= -0.1) add("gold", "Đáy sau đỉnh (vàng thế giới)", `${b.hits}/${b.checks.length} mốc · ${b.status[0]}`,
     b.hits >= 5 ? 1 : b.hits >= 3 ? 0 : -1, b.hits >= 5 ? "Đáy đã được xác nhận: rủi ro giảm tiếp thấp hơn." : b.hits >= 3 ? "Đáy đang hình thành, chưa chắc chắn." : "Chưa xác nhận đáy: có thể còn giảm.");
 
-  // Cổ phiếu lõi: dòng tiền, pha chu kỳ, phần bù rủi ro so với tiết kiệm
+  // Core equity: fund flows, cycle phase, equity risk premium over savings
   const ff = flowFactors(), fs = ff.reduce((s, x) => s + x.dir, 0);
   if (ff.length) add("equity", "Dòng tiền (tổng hợp)", `${fs >= 0 ? "+" : ""}${fs} điểm / ${ff.length} yếu tố`, fs >= 2 ? 1 : fs <= -2 ? -1 : 0,
     fs >= 2 ? "Lãi suất thực, thanh khoản, tỷ giá, khẩu vị rủi ro nghiêng về tài sản rủi ro." : fs <= -2 ? "Dòng tiền nghiêng về tài sản an toàn." : "Trung tính, phân hóa (xem Vĩ mô & dòng tiền).");
@@ -33,7 +33,7 @@ function taaSignals() {
   add("equity", "Phần bù rủi ro cổ phiếu so với tiết kiệm", `${nf(erp, 1)} điểm % (${nf(c.r.equity, 1)}% − ${nf(dep, 1)}%)`, erp >= 5 ? 1 : erp < 2 ? -1 : 0,
     erp >= 5 ? "Phần bù dày: đáng nhận thêm rủi ro." : erp < 2 ? "Phần bù mỏng: rủi ro cổ phiếu chưa được trả công xứng đáng." : "Phần bù vừa phải.");
 
-  // Quỹ trái phiếu: lợi suất so với tiết kiệm, hướng lãi suất, pha chu kỳ
+  // Bond fund: yield vs savings, rate direction, cycle phase
   if (INV?.bondMedian12m != null) {
     const d = INV.bondMedian12m - dep;
     add("bond", "Lợi nhuận quỹ trái phiếu so với tiết kiệm", `${nf(INV.bondMedian12m, 2)}% so với ${nf(dep, 1)}%`, d > 0.5 ? 1 : d < -0.5 ? -1 : 0,
@@ -44,7 +44,7 @@ function taaSignals() {
   if (ph) add("bond", "Pha chu kỳ Việt Nam", ph.name, ph.key === "reflation" ? 1 : ph.key === "overheat" ? -1 : 0,
     ph.key === "reflation" ? "Suy giảm: ngân hàng trung ương nới lỏng, trái phiếu thường tốt nhất." : ph.key === "overheat" ? "Tăng trưởng nóng: lãi suất có xu hướng tăng." : "Trung tính với trái phiếu.");
 
-  // Tiền mặt + tiết kiệm: lãi suất thực, rủi ro suy thoái, đình lạm
+  // Cash + savings: real interest rate, recession risk, stagflation
   if (cpi) {
     const r = dep - cpi.value;
     add("liquid", "Lãi suất thực tiết kiệm", `${nf(r, 1)}% (${nf(dep, 1)}% − CPI ${nf(cpi.value, 2)}%)`, r > 2 ? 1 : r < 0 ? -1 : 0,
@@ -56,12 +56,12 @@ function taaSignals() {
   return sig;
 }
 
-/** Đặt mức nghiêng vào tỷ trọng SAA (%): giữ ràng buộc, tiền mặt + tiết kiệm nhận phần dư (không dưới quỹ khẩn cấp). */
+/** Apply tilts to the SAA weights (%): keep constraints; cash + savings take the remainder (never below the emergency fund). */
 function applyTilt(w, t, bd) {
   const r = { ...w }, clamp = (v, [lo, hi]) => Math.min(hi, Math.max(lo, v));
   for (const k of ["bond", "equity", "gold"]) r[k] = clamp(w[k] + (t[k] || 0), bd[k]);
   r.liquid = 100 - r.bond - r.equity - r.gold - r.sat;
-  if (r.liquid < bd.liquid[0]) { // thiếu thanh khoản: rút bớt phần đã tăng thêm, lớp tăng nhiều trước
+  if (r.liquid < bd.liquid[0]) { // short of liquidity: take back part of the increases, largest increases first
     let need = bd.liquid[0] - r.liquid;
     for (const k of ["equity", "gold", "bond"].sort((a, b) => (r[b] - w[b]) - (r[a] - w[a]))) {
       const cut = Math.min(need, Math.max(0, r[k] - Math.max(w[k], bd[k][0])));
@@ -81,14 +81,14 @@ function taaStats(w, c) {
   return { er, sd: Math.sqrt(v) };
 }
 
-/** Tính đề xuất: điểm từng lớp → mức nghiêng (đã cân về tổng 0, làm tròn điểm %) → TAA. */
+/** Compute the proposal: class scores → tilts (balanced to sum 0, rounded to percentage points) → TAA. */
 function taaCompute(total) {
   const p = profCfg(), o = optimal(p.profile, total), bd = bounds(total, p), sig = taaSignals();
   const score = {}, raw = {};
   for (const k of TAA_KEYS) {
     const s = sig[k].reduce((a, x) => a + x.dir, 0), n = sig[k].length;
     score[k] = s;
-    raw[k] = n ? Math.max(-1, Math.min(1, s / Math.max(2, Math.ceil(n / 2)))) * TAA_BAND : 0; // đủ nửa số tín hiệu cùng chiều = nghiêng tối đa
+    raw[k] = n ? Math.max(-1, Math.min(1, s / Math.max(2, Math.ceil(n / 2)))) * TAA_BAND : 0; // half of the signals pointing the same way = maximum tilt
   }
   const mean = TAA_KEYS.reduce((a, k) => a + raw[k], 0) / TAA_KEYS.length;
   const tilt = Object.fromEntries(TAA_KEYS.map((k) => [k, Math.round(raw[k] - mean)]));
@@ -96,10 +96,10 @@ function taaCompute(total) {
   return { p, saa: o.w, taa, tilt, score, sig, c: o.cme, before: taaStats(o.w, o.cme), after: taaStats(taa, o.cme) };
 }
 
-/** Mức nghiêng đang áp dụng cho khẩu vị `k` (null nếu chưa áp dụng). Dùng trong targetMix(). */
+/** Tilt currently applied for profile `k` (null if none). Used in targetMix(). */
 const activeTilt = (k) => (S.settings.tilt && S.settings.tilt.profile === k ? S.settings.tilt.t : null);
 
-let taaAt = null; // thời điểm bấm "Phân tích lại toàn bộ" gần nhất (trong phiên)
+let taaAt = null; // time of the last "Phân tích lại toàn bộ" (re-analyse all) in this session
 function renderTAA(st) {
   const box = $("#taaBox");
   if (!box) return;
@@ -147,8 +147,8 @@ function renderTAA(st) {
   $("#taaExport").onclick = () => exportRunPlan(st);
 }
 
-/** Xuất mục tiêu (SAA + TAA đang áp dụng), số vàng giữ lại và quy tắc bán cho run.py (file webapp_plan.json ở gốc dự án).
-    Lớp của run.py: cash = tiền mặt + tiết kiệm, equity = cổ phiếu lõi + vệ tinh. Tỷ trọng dạng phần (0–1). */
+/** Export targets (SAA + applied TAA), gold to keep and sell rules for run.py (file webapp_plan.json at the project root).
+    run.py classes: cash = cash + savings, equity = core equity + satellite. Weights as fractions (0–1). */
 function exportRunPlan(st) {
   const p = planCfg(), cur = currentMix(st), total = Object.values(cur).reduce((a, b) => a + b, 0);
   const saa = optimal(p.profile, total).w, tgt = targetMix(total), t = activeTilt(p.profile), gs = S.settings;
@@ -161,7 +161,7 @@ function exportRunPlan(st) {
     profile: PROFILES[p.profile].name,
     saa_weights: s,
     target_weights: w,
-    // mức nghiêng thực tế sau ràng buộc IPS (mục tiêu − SAA, điểm %); có thể nhỏ hơn mức tín hiệu đề xuất
+    // actual tilt after the IPS constraints (target − SAA, percentage points); may be smaller than the signalled tilt
     tactical: t && w ? { applied_at: S.settings.tilt.at, tilt_points: Object.fromEntries(Object.keys(s).map((k) => [k, Math.round((w[k] - s[k]) * 100)])) } : null,
     glide_path: {
       keep_luong: goldKeep(st).keep, tranche_luong: gs.tranche, extra_tranche_luong: gs.extra,
@@ -176,13 +176,13 @@ function exportRunPlan(st) {
   URL.revokeObjectURL(a.href);
 }
 
-/** Nút "Phân tích lại toàn bộ": tải lại giá vàng, vĩ mô, quỹ (máy chủ cập nhật 4 lần/ngày; SJC trực tiếp), tính lại mọi phân tích và TAA. */
+/** "Phân tích lại toàn bộ" (re-analyse all) button: reload gold prices, macro, funds (server updates 4×/day; SJC live), recompute every analysis and the TAA. */
 async function reanalyzeAll() {
   const b = $("#taaRun");
   b.disabled = true; b.textContent = "Đang tải dữ liệu mới…";
   try {
     await Promise.all([loadPrices(), loadMacro()]);
-    goldVNKey = null; simKey = ""; profileCardKey = ""; // buộc tính lại cả khi dữ liệu không đổi
+    goldVNKey = null; simKey = ""; profileCardKey = ""; // recompute even if the data did not change
     taaAt = new Date();
     renderMacroStatic(); render();
     b.textContent = "✓ Đã phân tích lại";

@@ -1,12 +1,12 @@
 "use strict";
-/* Vĩ mô, dòng tiền, rủi ro suy thoái, lạm phát & sức mua. Dùng tiện ích trong app.js. */
+/* Macro, fund flows, recession risk, inflation & purchasing power. Uses helpers in app.js. */
 
 let M = null, VNM = null, INV = null, NEWS = null, OUTLOOK = null, flowPeriod = "chg3m";
 const RAW = "https://raw.githubusercontent.com/theodore-ng/trieus-note/main/data/";
 
 async function fetchJson(name) {
   for (const u of [RAW + name, "../data/" + name]) {
-    try { const r = await fetch(u + "?t=" + Date.now(), { cache: "no-store" }); if (r.ok) return await r.json(); } catch { /* thử nguồn sau */ }
+    try { const r = await fetch(u + "?t=" + Date.now(), { cache: "no-store" }); if (r.ok) return await r.json(); } catch { /* try the next source */ }
   }
   return null;
 }
@@ -17,7 +17,7 @@ const vn = (k) => VNM?.items.find((x) => x.key === k);
 const cpiRate = () => (vn("cpiYoy")?.value ?? 4) / 100;
 const realRate = (nominal) => (1 + nominal) / (1 + cpiRate()) - 1;
 
-/* ---------- Việt Nam ---------- */
+/* ---------- Vietnam ---------- */
 function renderVN() {
   if (!VNM) { $("#vnTiles").innerHTML = '<p class="muted">Chưa tải được số liệu Việt Nam.</p>'; return; }
   const show = ["gdpQ", "gdpYtd", "cpiYoy", "coreYoy", "credit", "publicInv", "deposit"];
@@ -27,7 +27,7 @@ function renderVN() {
   $("#vnNote").textContent = `Số liệu đến ${fmtDate(VNM.asOf)}, cập nhật thủ công mỗi tháng sau khi Cục Thống kê công bố.`;
 }
 
-/* ---------- Dòng tiền ---------- */
+/* ---------- Fund flows ---------- */
 function renderFlows() {
   if (!M) { $("#flowSummary").textContent = "Chưa tải được dữ liệu thị trường."; return; }
   const items = Object.values(M.markets).filter((x) => x.unit === "%" && x[flowPeriod] != null).sort((a, b) => b[flowPeriod] - a[flowPeriod]);
@@ -50,7 +50,7 @@ function renderFlows() {
     pts.map((x) => `${esc(x.name)}: <b>${nf(x.last, 2)}</b> (${x[flowPeriod] >= 0 ? "+" : "−"}${nf(Math.abs(x[flowPeriod] ?? 0), 2)} điểm)`).join(" · ");
 }
 
-/* ---------- Rủi ro suy thoái ---------- */
+/* ---------- Recession risk ---------- */
 function recessionChecks() {
   const f = M?.fred || {}, m = M?.markets || {}, out = [];
   const add = (name, value, level, why) => out.push({ name, value, level, why });
@@ -95,7 +95,7 @@ function renderRecession() {
   });
 }
 
-/* ---------- Lạm phát & sức mua ---------- */
+/* ---------- Inflation & purchasing power ---------- */
 function renderInflation(st) {
   const cpi = cpiRate(), d = today();
   const yAgo = new Date(Date.now() - 365 * 864e5).toLocaleDateString("sv-SE");
@@ -113,7 +113,7 @@ function renderInflation(st) {
   ];
   $("#inflTiles").innerHTML = tiles.map(([n, v, c, s]) => `<div class="tile"><span>${n}</span><b class="${c}">${v}</b><small>${esc(s)}</small></div>`).join("");
 
-  // giá trị danh nghĩa và sức mua (quy về tiền đầu kỳ)
+  // nominal value and purchasing power (in start-of-period money)
   const H = historySince(365), t0 = H[0].d;
   const nom = H.map((h) => { const v = valueOn(h.d); return v.gold + v.cash + v.dep + v.sec; });
   const real = nom.map((v, i) => v / Math.pow(1 + cpi, daysBetween(t0, H[i].d) / 365));
@@ -143,8 +143,8 @@ function renderInflation(st) {
   });
 }
 
-/* ---------- Chu kỳ kinh tế (Investment Clock, CFA Level III: business cycle & sector rotation) ---------- */
-const POTENTIAL_GDP = 7; // tăng trưởng tiềm năng ước tính của Việt Nam (%), mốc so sánh "trên/dưới xu hướng"
+/* ---------- Business cycle (Investment Clock, CFA Level III: business cycle & sector rotation) ---------- */
+const POTENTIAL_GDP = 7; // estimated potential growth of Vietnam (%), the "above/below trend" reference
 const PHASES = {
   recovery: { name: "Phục hồi", axis: "Tăng trưởng ↑ · Lạm phát ↓", best: "Cổ phiếu", sectors: "Ngân hàng, chứng khoán, bất động sản, tiêu dùng không thiết yếu, công nghệ", why: "Lãi suất còn thấp, lợi nhuận doanh nghiệp bắt đầu tăng." },
   overheat: { name: "Tăng trưởng nóng", axis: "Tăng trưởng ↑ · Lạm phát ↑", best: "Hàng hóa, vàng; cổ phiếu chu kỳ", sectors: "Thép & vật liệu, năng lượng, xây dựng – hạ tầng, khu công nghiệp", why: "Cầu mạnh đẩy giá nguyên liệu; ngân hàng trung ương dần thắt chặt, lãi suất có xu hướng tăng." },
@@ -161,7 +161,7 @@ function cyclePhase() {
     infl: `CPI ${c.period} ${nf(c.value, 2)}% ${iUp ? ">" : "≤"} bình quân từ đầu năm ${nf(ca?.value ?? 4.5, 2)}% (${iUp ? "đang tăng" : "đang giảm"})` };
 }
 
-/** Các yếu tố quyết định dòng tiền (CFA: lãi suất thực, thanh khoản, tỷ giá, khẩu vị rủi ro). +1 = thuận cho tài sản rủi ro. */
+/** Fund-flow drivers (CFA: real rates, liquidity, FX, risk appetite). +1 = supportive for risk assets. */
 function flowFactors() {
   const out = [], m = M?.markets || {}, add = (name, value, dir, why) => out.push({ name, value, dir, why });
   const dep = vn("deposit"), cpi = vn("cpiYoy");
@@ -203,7 +203,7 @@ function renderCycle() {
     <p class="muted small">Khung Investment Clock (Merrill Lynch) và luân chuyển ngành theo chu kỳ trong CFA Level III. Pha xác định tự động từ GDP so với tiềm năng (~${POTENTIAL_GDP}%) và hướng lạm phát; chỉ là định hướng, các pha có thể chồng lấn và bỏ qua nhau.</p>`;
 }
 
-/* ---------- Nhận định vĩ mô (data/vn_outlook.json, Claude cập nhật định kỳ, người dùng duyệt) ---------- */
+/* ---------- Macro outlook (data/vn_outlook.json, updated periodically by Claude, reviewed by the user) ---------- */
 const srcLinks = (src) => (src || []).map((s) => (s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a>` : esc(s.name))).join(", ");
 const pointList = (pts) => `<ul class="pts">${(pts || []).map((x) => `<li>${esc(x.text)}${x.src?.length ? ` <small class="muted">(${srcLinks(x.src)})</small>` : ""}</li>`).join("")}</ul>`;
 function renderOutlook() {
@@ -222,7 +222,7 @@ function renderOutlook() {
     <p class="muted small">"Mã theo dõi" lấy từ danh sách cổ phiếu ở Thực thi › Giải ngân, không phải khuyến nghị mua.</p>`;
 }
 
-/* ---------- Tin tức (data/news.json: RSS CafeF, Vietstock, VnEconomy qua GitHub Actions) ---------- */
+/* ---------- News (data/news.json: CafeF, Vietstock, VnEconomy RSS via GitHub Actions) ---------- */
 let newsSrc = "", newsTopic = "", newsLimit = 30;
 function ago(iso) {
   const m = Math.max(0, (Date.now() - new Date(iso)) / 6e4);
@@ -251,13 +251,13 @@ function renderMacroStatic() {
   $("#mktStamp").textContent = `Dữ liệu: thị trường ${t(M?.updated)} · tin tức ${t(NEWS?.updated)} · giá vàng ${t(P?.updated)}${livePNJ ? " (SJC trực tiếp)" : ""}`;
   $("#macroStamp").textContent = M ? `Thị trường cập nhật ${new Date(M.updated).toLocaleString("vi-VN")} · Nguồn: Yahoo Finance, FRED, World Bank, Cục Thống kê` : "";
 }
-/** Tải lại dữ liệu mới nhất (máy chủ cập nhật 4 lần/ngày, giá SJC trực tiếp từ PNJ) và tính lại mọi phân tích. */
+/** Reload the latest data (server updates 4×/day, SJC price live from PNJ) and recompute every analysis. */
 async function refreshMarket() {
   const b = $("#mktRefresh");
   b.disabled = true; b.textContent = "Đang cập nhật…";
   try {
     await Promise.all([loadPrices(), loadMacro()]);
-    goldVNKey = null; simKey = ""; profileCardKey = ""; // buộc tính lại cả khi dữ liệu không đổi
+    goldVNKey = null; simKey = ""; profileCardKey = ""; // recompute even if the data did not change
     renderMacroStatic(); render();
     b.textContent = "✓ Đã cập nhật";
   } catch (e) { b.textContent = "Lỗi, thử lại"; console.error(e); }
@@ -283,12 +283,12 @@ function bindMacro() {
   };
 }
 
-/* ---------- Vàng Việt Nam: premium so với thế giới, chênh lệch mua–bán, cung cầu, độ ổn định, kỳ vọng (Thị trường › Vàng Việt Nam) ---------- */
+/* ---------- Vietnam gold: premium over world price, buy–sell spread, supply/demand, stability, outlook (Market › Vietnam gold) ---------- */
 let goldVNKey = null;
 const median = (a) => { const s = [...a].sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : null; };
 const stdev = (a) => { const n = a.length; if (n < 2) return null; const m = a.reduce((s, x) => s + x, 0) / n; return Math.sqrt(a.reduce((s, x) => s + (x - m) ** 2, 0) / (n - 1)); };
 
-/** Chuỗi ngày có giá thật (không ước tính). prem = giá bán / thế giới quy đổi − 1 (cách báo chí VN hay tính). */
+/** Days with real prices (not estimated). prem = sell price / converted world price − 1 (as Vietnamese press usually computes it). */
 function goldSeries() {
   return (P?.history || []).filter((h) => h.est === false && h.world && h.sjc_buy && h.sjc_sell).map((h) => ({
     d: h.d, buy: h.sjc_buy, w: h.world, prem: h.sjc_sell / h.world - 1,
@@ -316,7 +316,7 @@ function goldStats() {
   };
 }
 
-/** Yếu tố cho giá vàng SJC tính bằng VND. +1 = thuận (hỗ trợ giá), −1 = nghịch. */
+/** Factors for the SJC gold price in VND. +1 = supportive, −1 = adverse. */
 function goldFactors(g) {
   const out = [], m = M?.markets || {}, add = (name, value, dir, why) => out.push({ name, value, dir, why });
   if (m.gold?.vsMa200 != null) add("Vàng thế giới so với MA200", pct(m.gold.vsMa200), m.gold.vsMa200 > 0.02 ? 1 : m.gold.vsMa200 < -0.02 ? -1 : 0,
@@ -350,7 +350,7 @@ function goldFactors(g) {
   return out;
 }
 
-/** Sau đỉnh: vàng thế giới đã có đáy chưa? Kiểm tra các mốc xác nhận (giá, xu hướng, USD, lợi suất Mỹ). */
+/** After a peak: has world gold bottomed? Checks confirmation markers (price, trend, USD, US yields). */
 function goldBottom() {
   const h = (P?.history || []).filter((x) => x.xau), n = h.length;
   if (n < 220) return null;
@@ -382,7 +382,7 @@ function renderGoldBottom(g) {
   const b = goldBottom();
   if (!b) { $("#gvBottom").innerHTML = '<p class="muted">Chưa đủ lịch sử giá thế giới.</p>'; return null; }
   const money = (v) => "$" + nf(v, 0), days = Math.round((new Date(b.h[b.tr].d) - new Date(b.h[b.pk].d)) / 864e5);
-  // SJC: đỉnh và đáy theo giá mua vào (giá bán được), có thể lệch với thế giới vì premium
+  // SJC: peak and trough by buy price (the price you can sell at); may differ from the world price because of the premium
   const s = g.s, sb = s.map((x) => x.buy);
   let spk = 0; sb.forEach((v, i) => { if (v >= sb[spk]) spk = i; });
   let str = spk; for (let i = spk; i < sb.length; i++) if (sb[i] <= sb[str]) str = i;
@@ -414,7 +414,7 @@ function renderGoldVN() {
   const level = g.pctl >= 0.75 ? "cao" : g.pctl <= 0.25 ? "thấp" : "trung bình";
   const shrink = (1 + p.premTarget / 100) / (L.buy / L.w) - 1;
   const spR = L.sp / g.spMed;
-  // Độ ổn định: chênh lệch mua–bán, biến động SJC, độ dao động của premium
+  // Stability: buy–sell spread, SJC volatility, premium volatility
   const bad = (spR > 1.3) + (g.volS > 0.25) + (g.premSd90 > 0.04);
   const stab = bad === 0 ? ["Ổn định", "ok"] : bad === 1 ? ["Trung bình", "warn"] : ["Kém ổn định", "alert"];
   const tile = (name, val, note) => `<div class="tile"><span>${name}</span><b>${val}</b><small>${note}</small></div>`;
@@ -447,7 +447,7 @@ function renderGoldVN() {
     ln("Nhẫn 99,99%", g.s.map((x) => (x.spR == null ? null : +x.spR.toFixed(2))), css("--equity")),
   ] } });
 
-  // Đọc cung cầu và độ ổn định (quy tắc đơn giản, có ghi rõ lý do)
+  // Read supply/demand and stability (simple rules, reasons stated)
   const trend = g.dPrem30 == null ? "" : g.dPrem30 > 0.02 ? "đang nới rộng" : g.dPrem30 < -0.02 ? "đang co lại" : "đi ngang";
   const sd = level === "cao"
     ? (trend === "đang nới rộng"

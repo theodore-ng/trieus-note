@@ -1,13 +1,13 @@
-r"""Kiểm tra rounds/heparin.js khớp 100% với bản TypeScript gốc (heparin.ts, protocols.ts, references.ts của heparin-web-app).
+r"""Check that rounds/heparin.js matches the original TypeScript (heparin.ts, protocols.ts, references.ts from heparin-web-app) 100%.
 
-Cách dùng (Git Bash, từ gốc dự án):
-  .venv/Scripts/python webapp/scripts/heparin/parity.py <thư mục tạm>
-  (cd <thư mục tạm> && python -m http.server 8776 &)
+Usage (Git Bash, from the project root):
+  .venv/Scripts/python webapp/scripts/heparin/parity.py <temp dir>
+  (cd <temp dir> && python -m http.server 8776 &)
   "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --disable-gpu --virtual-time-budget=30000 \
     --dump-dom http://localhost:8776/parity.html | grep -o 'data-result="[^"]*'
-Trang nạp trình biên dịch TypeScript (cdnjs), dịch chính các file .ts gốc, rồi so với heparin.js:
-PROTOCOLS + REFERENCES (toàn bộ dữ liệu), formatBandRange, calcInitialDose và calcAPTTAdjustment trên lưới đầu vào quanh mọi ngưỡng.
-Kết quả "OK <số ca>" là khớp. (Obscura không chạy được vì trang dùng XHR đồng bộ.)
+The page loads the TypeScript compiler (cdnjs), compiles the original .ts files and compares them with heparin.js:
+PROTOCOLS + REFERENCES (all data), formatBandRange, calcInitialDose and calcAPTTAdjustment on an input grid around every threshold.
+"OK <case count>" means it matches. (Obscura cannot run it because the page uses synchronous XHR.)
 """
 import os, shutil, sys
 

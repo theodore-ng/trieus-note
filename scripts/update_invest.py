@@ -1,5 +1,5 @@
-"""Cập nhật data/invest.json: giá ETF, quỹ mở trái phiếu/cổ phiếu (fmarket), chỉ số tài chính cổ phiếu (VNDirect).
-Dữ liệu công khai, không chứa thông tin cá nhân. Chạy bởi GitHub Actions sau update_prices.py."""
+"""Update data/invest.json: ETF prices, open-ended bond/equity funds (fmarket), stock fundamentals (VNDirect).
+Public data, no personal information. Run by GitHub Actions after update_prices.py."""
 import json
 import statistics
 import time
@@ -12,14 +12,14 @@ OUT = Path(__file__).resolve().parent.parent / "data" / "invest.json"
 H = {"User-Agent": "Mozilla/5.0 (gold-portfolio data bot)"}
 VN = timezone(timedelta(hours=7))
 
-ETFS = [  # (mã, chỉ số theo dõi, vai trò)
+ETFS = [  # (symbol, tracked index, role)
     ("E1VFVN30", "VN30", "Lõi: 30 cổ phiếu vốn hóa lớn, thanh khoản cao nhất"),
     ("FUEVFVND", "VN Diamond", "Cổ phiếu hết room ngoại, hưởng lợi khi FTSE nâng hạng"),
     ("FUEDCMID", "VN Midcap", "Vốn hóa vừa, đa dạng hóa ngoài nhóm VN30"),
     ("FUESSVFL", "VNFIN Lead", "Ngân hàng, chứng khoán, bảo hiểm (tài chính)"),
     ("FUEVN100", "VN100", "100 cổ phiếu lớn nhất, đa dạng hơn VN30"),
 ]
-STOCKS = [  # (mã, tên, ngành, chủ đề)
+STOCKS = [  # (symbol, name, sector, theme)
     ("VCB", "Vietcombank", "Ngân hàng", ""), ("BID", "BIDV", "Ngân hàng", "Tín dụng đầu tư công"),
     ("CTG", "VietinBank", "Ngân hàng", ""), ("TCB", "Techcombank", "Ngân hàng", ""),
     ("MBB", "MB Bank", "Ngân hàng", ""), ("ACB", "ACB", "Ngân hàng", ""), ("VPB", "VPBank", "Ngân hàng", "Sàn tài sản số"),
@@ -31,7 +31,7 @@ STOCKS = [  # (mã, tên, ngành, chủ đề)
     ("KBC", "Kinh Bắc", "Khu công nghiệp", "FDI"), ("GMD", "Gemadept", "Cảng biển", "Logistics"),
     ("GAS", "PV Gas", "Năng lượng", ""), ("VHM", "Vinhomes", "Bất động sản", ""),
 ]
-# Rủi ro đặc thù đã biết (cập nhật thủ công, ghi nguồn): chỉ số quá khứ không còn phản ánh triển vọng
+# Known specific risks (maintained by hand, with sources): past metrics no longer reflect the outlook
 RISK_NOTES = {
     "PNJ": "Vụ buôn lậu kim cương liên quan P-Lab (7/2026), dự phòng > 7.000 tỷ, kế hoạch 2026 chuyển sang lỗ: P/E theo lợi nhuận quá khứ gây hiểu nhầm (nguồn: VietnamFinance, ViệtTimes).",
 }
@@ -50,7 +50,7 @@ def history(sym, days=420):
 
 def trend(c):
     last = c[-1]
-    # Một phiên giảm > 40% gần như chắc chắn là chia tách/thưởng cổ phiếu chưa được điều chỉnh giá: không tính xu hướng
+    # A one-session drop > 40% is almost surely an unadjusted split/bonus issue: skip the trend
     if any(c[i] / c[i - 1] < 0.6 for i in range(max(1, len(c) - 260), len(c))):
         return {"price": round(last), "vsMa200": None, "chg3m": None, "chg1y": None,
                 "dataNote": "Giá lịch sử có bước nhảy (có thể do chia tách/thưởng cổ phiếu), chỉ số xu hướng bị bỏ qua"}

@@ -1,8 +1,8 @@
-"""Build trang Danh mục kỹ thuật từ file Excel danh mục tương đương (bản QĐ 7603, giá TT39/TT13; sheet đầu tiên).
-Dùng: python build.py <file danh mục>.xlsx template.html page.html procs.json [byt.json]
-byt.json (tùy chọn, từ moh2procs.py): quy trình Bộ Y tế, ưu tiên hiển thị; bản Chợ Rẫy thành tab bổ sung.
-Đọc cột theo TÊN tiêu đề (dòng có ô "Mã tương đương"), không theo vị trí; bỏ dòng không có mã (dòng tổng cuối bảng).
-Thứ tự trường mỗi dòng phải khớp const F trong template.html."""
+"""Build the Procedure Catalog page from the equivalence-catalogue Excel file (QĐ 7603 edition, TT39/TT13 prices; first sheet).
+Usage: python build.py <catalogue>.xlsx template.html page.html procs.json [moh.json]
+moh.json (optional, from moh2procs.py): Ministry of Health procedures, shown first; the Cho Ray version becomes an extra tab.
+Columns are read by HEADER NAME (the row containing "Mã tương đương"), not by position; rows without a code are skipped (the totals row).
+The field order of each row must match const F in template.html."""
 import datetime, json, re, sys, unicodedata
 import openpyxl
 
@@ -18,7 +18,7 @@ hi = next(i for i, r in enumerate(rows[:30]) if any(norm(c) == "mã tương đư
 hdr = [norm(c) for c in rows[hi]]
 
 def col(prefix, nth=0):
-    """Chỉ số cột có tiêu đề bắt đầu bằng `prefix` (lần xuất hiện thứ nth)."""
+    """Index of the column whose header starts with `prefix` (nth occurrence)."""
     hits = [i for i, h in enumerate(hdr) if h.startswith(prefix)]
     if len(hits) <= nth:
         raise SystemExit(f"Thiếu cột '{prefix}' trong {xlsx}")
@@ -35,7 +35,7 @@ C = {
     "qdcu": col("số qđ tương đương cũ"), "ngaycu": col("ngày ban hành", 0),
     "qd37": col("số qđ tương đương (cũ theo tt37)"), "ngay37": col("ngày ban hành", 1),
 }
-QD = [(i, str(rows[hi][i]).strip()) for i, h in enumerate(hdr) if h.startswith("qđ.")]  # cột đánh dấu QĐ phê duyệt
+QD = [(i, str(rows[hi][i]).strip()) for i, h in enumerate(hdr) if h.startswith("qđ.")]  # columns marking the approving decisions (QĐ)
 
 def s(v):
     if v is None:
@@ -51,7 +51,7 @@ def price(v):
     t = s(v)
     if re.fullmatch(r"\d[\d,.]*", t) and not re.fullmatch(r"\d+\.\d+", t):
         return int(re.sub(r"[,.]", "", t))
-    return t  # giữ nguyên giá trị lỗi/bất thường như trong file
+    return t  # keep error/odd values exactly as in the file
 
 chaps, cks = [], []
 def idx(lst, v):
@@ -82,7 +82,7 @@ def key(t):
     return t
 
 procs = json.load(open(procs_path, encoding="utf-8"))
-# Quy trình Bộ Y tế (moh2procs.py): gắn vào quy trình Chợ Rẫy tương ứng (cr) hoặc thêm mới
+# Ministry of Health procedures (moh2procs.py): attach to the matching Cho Ray procedure (cr) or add as new
 if len(sys.argv) > 5:
     for b in json.load(open(sys.argv[5], encoding="utf-8")):
         v = {k: b[k] for k in ("t", "h", "ref", "url")}

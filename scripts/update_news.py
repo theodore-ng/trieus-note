@@ -1,5 +1,5 @@
-"""Cập nhật data/news.json từ RSS công khai (CafeF, Vietstock, VnEconomy) và kho tiêu đề theo quý data/news_archive/YYYY-Qn.json.
-Chỉ lưu tiêu đề, tóm tắt ngắn và link về bài gốc. Gắn chủ đề theo từ khóa. Chạy bởi GitHub Actions."""
+"""Update data/news.json from public RSS (CafeF, Vietstock, VnEconomy) and the quarterly headline archive data/news_archive/YYYY-Qn.json.
+Stores only headlines, short summaries and links to the original articles. Topics are tagged by keyword. Run by GitHub Actions."""
 import html
 import json
 import re
@@ -18,7 +18,7 @@ VN = timezone(timedelta(hours=7))
 KEEP_DAYS = 10
 MAX_ITEMS = 240
 
-FEEDS = [  # (nguồn, chuyên mục, url)
+FEEDS = [  # (source, section, url)
     ("CafeF", "Chứng khoán", "https://cafef.vn/thi-truong-chung-khoan.rss"),
     ("CafeF", "Vĩ mô", "https://cafef.vn/vi-mo-dau-tu.rss"),
     ("CafeF", "Ngân hàng", "https://cafef.vn/tai-chinh-ngan-hang.rss"),
@@ -29,7 +29,7 @@ FEEDS = [  # (nguồn, chuyên mục, url)
     ("VnEconomy", "Chứng khoán", "https://vneconomy.vn/chung-khoan.rss"),
 ]
 
-# Chủ đề theo từ khóa (so khớp chữ thường trên tiêu đề + tóm tắt). Sửa danh sách này khi cần.
+# Topics by keyword (lower-case match on headline + summary). Edit this list as needed.
 TOPICS = {
     "Lãi suất": ["lãi suất", "fed ", "fomc", "nới lỏng", "thắt chặt", "tái cấp vốn"],
     "Tỷ giá": ["tỷ giá", "usd/vnd", "đồng usd", "ngoại tệ", "dxy"],
@@ -71,7 +71,7 @@ def fetch(source, cat, url):
         except (TypeError, ValueError):
             continue
         summ = clean(it.findtext("description"), 220)
-        if summ.startswith(title):  # một số RSS lặp lại tiêu đề trong mô tả
+        if summ.startswith(title):  # some feeds repeat the headline in the description
             summ = summ[len(title):].strip(" .:-–")
         out.append({"t": title, "u": link, "d": d.isoformat(timespec="minutes"), "src": source, "cat": cat,
                     "s": summ, "tags": tags(title + " " + summ)})
@@ -84,15 +84,15 @@ def main():
     for source, cat, url in FEEDS:
         try:
             for x in fetch(source, cat, url):
-                items.setdefault(x["u"], x)  # cùng bài ở nhiều chuyên mục: giữ lần đầu
-        except Exception as e:  # một nguồn lỗi không làm hỏng cả lần chạy
+                items.setdefault(x["u"], x)  # same article in several sections: keep the first
+        except Exception as e:  # one failing source must not break the whole run
             errors.append(f"{source} {cat}: {type(e).__name__}")
             print("lỗi", source, cat, e)
 
     cutoff = (now - timedelta(days=KEEP_DAYS)).isoformat()
     fresh = sorted((x for x in items.values() if x["d"] >= cutoff), key=lambda x: x["d"], reverse=True)[:MAX_ITEMS]
 
-    # Chủ đề nóng: số tin 7 ngày gần nhất so với 7 ngày trước đó (trong kho quý)
+    # Hot topics: items in the last 7 days vs the 7 days before (from the quarterly archive)
     ARCHIVE.mkdir(exist_ok=True)
     q = f"{now.year}-Q{(now.month - 1) // 3 + 1}"
     arch_path = ARCHIVE / f"{q}.json"

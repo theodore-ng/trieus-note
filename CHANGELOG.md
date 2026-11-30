@@ -2,6 +2,12 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.5.2 – 30/11/2026
+
+- Trang chủ: thứ tự app **Rounds → Finance → Notes → Procedure Catalog**, mỗi app chỉ một dòng mô tả ngắn (dài quá thì cắt bằng "…").
+- Tái cấu trúc đợt 3: chú thích và docstring tiếng Anh trong Finance (`app.js`, `plan.js`, `macro.js`, `taa.js`, `invest.js`, `tabs.js`, `index.html`), các script cập nhật dữ liệu, build Procedures, kiểm thử parity và harness. Workflow GitHub Actions đổi tên thành "Update market data", commit tự động ghi "Update prices …". Giao diện tiếng Việt của Finance / Procedures giữ nguyên.
+- Mô tả repo trên GitHub (About) đổi từ app vàng cũ sang Trieu's Note.
+
 ## 3.5.1 – 30/11/2026
 
 Tái cấu trúc đợt 2: mã nguồn Rounds, phần dùng chung (`core.js`, `config.js`, `style.css`, trang chủ), Notes và `supabase/schema.sql` dùng chú thích và định danh tiếng Anh. Ví dụ đổi tên định danh: `bnOf` → `patientOf`, `renderRooms` → `renderLayout`; class CSS `.bn-*` → `.pt-*` / `.lbl` / `.frow`. Giao diện và dữ liệu không đổi.

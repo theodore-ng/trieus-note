@@ -1,13 +1,13 @@
 "use strict";
-/* Phân bổ tài sản theo CFA Level III: kỳ vọng thị trường (CME) điều chỉnh theo dữ liệu hiện tại,
-   tối ưu trung bình–phương sai (tối đa U = E(R) − ½·λ·σ²) dưới các ràng buộc IPS; mô phỏng Monte Carlo.
-   Dùng chung tiện ích trong app.js và dữ liệu vĩ mô trong macro.js. Đơn vị tiền: triệu VND. */
+/* Asset allocation per CFA Level III: capital market expectations (CME) adjusted to current data,
+   mean–variance optimisation (maximise U = E(R) − ½·λ·σ²) under IPS constraints; Monte Carlo simulation.
+   Shares helpers in app.js and macro data in macro.js. Currency unit: million VND. */
 
-// Hai khẩu vị = cùng một bài toán tối ưu, khác mức ngại rủi ro λ (CFA: λ cao = ngại rủi ro hơn) và ràng buộc IPS.
-// `over` ghi đè giả định chung cho riêng khẩu vị đó. (Thận trọng λ=8 và Tăng trưởng λ=2 cũ cho kết quả gần Cân bằng nên đã bỏ.)
+// Two risk profiles = the same optimisation with a different risk aversion λ (CFA: higher λ = more risk-averse) and IPS constraints.
+// `over` overrides shared assumptions for that profile only. (The old Conservative λ=8 and Growth λ=2 came out close to Balanced, so they were dropped.)
 const PROFILES = {
   balanced: { name: "Cân bằng", lambda: 4 },
-  // Không giữ quỹ khẩn cấp, cổ phiếu tới 80%, vệ tinh tới 30% bằng quỹ mở cổ phiếu tăng trưởng (kỳ vọng = cổ phiếu + alphaSat)
+  // No emergency fund, equity up to 80%, satellite up to 30% in growth equity funds (expected return = equity + alphaSat)
   aggressive: { name: "Tăng trưởng mạnh", lambda: 1, over: { emergency: 0, eqMax: 80, satMax: 30, satGrowth: true } },
 };
 const CLASSES = [
@@ -22,7 +22,7 @@ const OPT_KEYS = ["liquid", "bond", "equity", "gold", "sat"];
 const LABEL = { liquid: "Tiền mặt + tiết kiệm", bond: "Quỹ trái phiếu", equity: "Cổ phiếu lõi", gold: "Vàng SJC", sat: "Vệ tinh" };
 const DEFAULT_PLAN = {
   profile: "balanced", risk: "balanced", emergency: 60, horizon: 5, infl: 4,
-  // Cổ phiếu VN – Grinold–Kroner: cổ tức + tăng trưởng thực + lạm phát − pha loãng (+ định giá lại = 0)
+  // Vietnam equity – Grinold–Kroner: dividend yield + real growth + inflation − dilution (+ repricing = 0)
   divEq: 2, gReal: 6.5, dilution: 1, vEq: 20,
   rGold: 6, vGold: 17, premTarget: 3,
   rDep: 6.5, rCash: 0.5, rBond: 6.5, vBond: 3, vSat: 30, alphaSat: 2, vGrowth: 25,
@@ -37,27 +37,27 @@ const ASSUME_FIELDS = [
   ["goldMin", "Ràng buộc: vàng tối thiểu (%)"], ["goldMax", "Ràng buộc: vàng tối đa (%)"], ["eqMax", "Ràng buộc: cổ phiếu tối đa (%)"], ["satMax", "Ràng buộc: vệ tinh tối đa (%)"],
 ];
 
-const PLAN_VERSION = 2; // tăng khi đổi phương pháp/giả định mặc định
+const PLAN_VERSION = 2; // bump when the method / default assumptions change
 const planCfg = () => {
   const old = S.settings.plan || {};
-  if (old.v !== PLAN_VERSION) // chuyển sang phương pháp mới: giả định về mặc định, giữ lựa chọn cá nhân
+  if (old.v !== PLAN_VERSION) // migrating to the new method: reset assumptions to defaults, keep personal choices
     S.settings.plan = { ...DEFAULT_PLAN, v: PLAN_VERSION, ...(old.horizon ? { horizon: old.horizon } : {}), ...(old.emergency != null ? { emergency: old.emergency } : {}) };
   const p = (S.settings.plan = { ...DEFAULT_PLAN, ...S.settings.plan });
-  if (!PROFILES[p.risk]) p.risk = "balanced"; // dữ liệu cũ: "conservative"/"growth" đã bỏ
-  if (!PROFILES[p.profile]) p.profile = p.risk; // dữ liệu cũ: "stage1"/"rec"/"conservative"/"growth"
+  if (!PROFILES[p.risk]) p.risk = "balanced"; // old data: "conservative"/"growth" were dropped
+  if (!PROFILES[p.profile]) p.profile = p.risk; // old data: "stage1"/"rec"/"conservative"/"growth"
   return p;
 };
-/** Giả định của một khẩu vị: giả định chung + phần ghi đè riêng (quỹ khẩn cấp, trần cổ phiếu/vệ tinh, vệ tinh = quỹ tăng trưởng). */
+/** Assumptions for one profile: shared assumptions + its overrides (emergency fund, equity/satellite caps, satellite = growth funds). */
 const profCfg = (k) => { const p = planCfg(); return { ...p, ...(PROFILES[k || p.profile]?.over || {}) }; };
 const depNow = (p) => vn("deposit")?.value ?? p.rDep;
 
-/* ---------- Kỳ vọng thị trường (Capital Market Expectations) ---------- */
+/* ---------- Capital Market Expectations ---------- */
 function cme(p, years) {
   const notes = [];
-  // Tiết kiệm: biết chắc lãi năm đầu, các năm sau dùng lãi dài hạn
+  // Savings: first-year rate is known, later years use the long-term rate
   const dNow = depNow(p), liquid = (dNow + (years - 1) * p.rDep) / years;
   notes.push(["liquid", `Lãi hiện tại ${nf(dNow, 1)}% cho năm đầu, ${nf(p.rDep, 1)}% các năm sau → bình quân ${nf(liquid, 2)}%/năm`]);
-  // Cổ phiếu: Grinold–Kroner + điều chỉnh chiến thuật
+  // Equity: Grinold–Kroner + tactical adjustment
   const gk = p.divEq + p.gReal + p.infl - p.dilution;
   let eq = gk;
   const eqWhy = [`Grinold–Kroner: cổ tức ${nf(p.divEq, 1)} + tăng trưởng thực ${nf(p.gReal, 1)} + lạm phát ${nf(p.infl, 1)} − pha loãng ${nf(p.dilution, 1)} = ${nf(gk, 1)}%`];
@@ -69,7 +69,7 @@ function cme(p, years) {
     else if (score >= 3) { eq -= 1; eqWhy.push(`rủi ro suy thoái trung bình (${score} điểm): −1`); }
   }
   notes.push(["equity", eqWhy.join("; ") + ` → ${nf(eq, 1)}%`]);
-  // Vàng: kỳ vọng thế giới + phần premium SJC co lại (chia đều cho kỳ hạn) + bù lạm phát cao
+  // Gold: world expectation + SJC premium shrinking (spread over the horizon) + compensation for high inflation
   const prem0 = P.latest.premium ?? 0, drag = (Math.log((1 + p.premTarget / 100) / (1 + prem0)) / years) * 100;
   const cpi = vn("cpiYoy")?.value;
   const goldBoost = cpi != null && cpi >= 4.5 ? 1 : 0;
@@ -88,7 +88,7 @@ function cme(p, years) {
   return { r, v, notes: Object.fromEntries(notes) };
 }
 
-// Tương quan giả định (ổn định dài hạn): vàng ít tương quan với cổ phiếu; vệ tinh tương quan cao với cổ phiếu lõi
+// Assumed correlations (stable long-term): gold has low correlation with equity; satellite is highly correlated with core equity
 const CORR = {
   liquid: { liquid: 1, bond: 0.1, equity: 0, gold: 0, sat: 0 },
   bond: { liquid: 0.1, bond: 1, equity: 0.2, gold: 0.1, sat: 0.2 },
@@ -97,7 +97,7 @@ const CORR = {
   sat: { liquid: 0, bond: 0.2, equity: 0.8, gold: 0.1, sat: 1 },
 };
 
-/** Tối ưu trung bình–phương sai có ràng buộc: lưới 5% rồi tinh chỉnh 1%. Trả về tỷ trọng (%), E(R), σ. */
+/** Constrained mean–variance optimisation: 5% grid, then 1% refinement. Returns weights (%), E(R), σ. */
 function optimize(c, lambda, bounds) {
   const stats = (w) => {
     let er = 0, varp = 0;
@@ -112,11 +112,11 @@ function optimize(c, lambda, bounds) {
   const consider = (w) => { if (!ok(w)) return; const s = stats(w); if (!best || s.u > best.u + 1e-12) best = { w: { ...w }, ...s }; };
   for (let b = 0; b <= 100; b += 5) for (let e = 0; e <= 100 - b; e += 5) for (let g = 0; g <= 100 - b - e; g += 5)
     for (let s = 0; s <= 100 - b - e - g; s += 5) consider({ liquid: 100 - b - e - g - s, bond: b, equity: e, gold: g, sat: s });
-  if (!best) { // ràng buộc không khớp lưới 5%: bắt đầu từ mức tối thiểu
+  if (!best) { // constraints do not fit the 5% grid: start from the minimums
     const w = Object.fromEntries(OPT_KEYS.map((k) => [k, bounds[k][0]])); w.liquid = 100 - OPT_KEYS.filter((k) => k !== "liquid").reduce((s, k) => s + w[k], 0);
     best = { w, ...stats(w) };
   }
-  for (let improved = true; improved;) { // leo đồi bước 1 điểm %
+  for (let improved = true; improved;) { // hill-climb in 1-point steps
     improved = false;
     for (const from of OPT_KEYS) for (const to of OPT_KEYS) {
       if (from === to) continue;
@@ -143,19 +143,19 @@ function optimal(profileKey, total) {
 }
 
 function currentMix(st) {
-  const m = secMix(); // "Tài sản khác" (BĐS, crypto…) không tham gia phân bổ
+  const m = secMix(); // "Other assets" (property, crypto…) are left out of allocation
   return { gold: goldValue(st.lots, P.latest), cash: Math.max(st.cash, 0), dep: st.depVal, bond: m.bond, equity: m.equity, sat: m.sat };
 }
 
 function targetMix(total, profileKey) {
   const k = profileKey || planCfg().profile, p = profCfg(k), w0 = optimal(k, total).w;
-  const t = activeTilt(k), w = t ? applyTilt(w0, t, bounds(total, p)) : w0; // điều chỉnh chiến thuật đã áp dụng (taa.js)
+  const t = activeTilt(k), w = t ? applyTilt(w0, t, bounds(total, p)) : w0; // tactical tilt already applied (taa.js)
   const liquid = (total * w.liquid) / 100, cash = Math.min(p.emergency, liquid);
   return { gold: (total * w.gold) / 100, cash, dep: liquid - cash, bond: (total * w.bond) / 100, equity: (total * w.equity) / 100, sat: (total * w.sat) / 100 };
 }
 
-/** Số lượng vàng giữ lại = tỷ trọng vàng tối ưu của hồ sơ đang áp dụng, làm tròn lượng nguyên (vàng miếng 1 lượng),
-    không thấp hơn mức "Giữ tối thiểu" trong cài đặt. */
+/** Gold to keep = the optimal gold weight of the active profile, rounded to whole lượng (1-lượng bars),
+    not below the "Giữ tối thiểu" (minimum to keep) setting. */
 function goldKeep(st) {
   const p = planCfg();
   const total = Object.values(currentMix(st)).reduce((a, b) => a + b, 0);
@@ -165,7 +165,7 @@ function goldKeep(st) {
 }
 
 /* ---------- Monte Carlo ---------- */
-function rng(seed) { // mulberry32 + Box–Muller: kết quả ổn định giữa các lần mở trang
+function rng(seed) { // mulberry32 + Box–Muller: stable results between page loads
   let a = seed >>> 0, spare = null;
   const u = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   return () => {
@@ -177,14 +177,14 @@ function rng(seed) { // mulberry32 + Box–Muller: kết quả ổn định gi�
   };
 }
 
-/** Mô phỏng 2 danh mục trên cùng các kịch bản. A: giữ nguyên, không tái cân bằng. B: tái cân bằng mỗi năm. */
+/** Simulate 2 portfolios over the same scenarios. A: hold as is, no rebalancing. B: rebalance yearly. */
 function simulate(A, B, years, p, paths = 2000) {
   const n = years * 12, z = rng(20261107);
   const lg = (r) => Math.log(1 + r / 100) / 12, sd = (v) => v / 100 / Math.sqrt(12);
   const prem0 = P.latest.premium ?? 0, premDrag = Math.log((1 + p.premTarget / 100) / (1 + prem0)) / 24;
   const keys = ["gold", "cash", "dep", "bond", "equity", "sat"];
   const totB = keys.reduce((s, k) => s + B[k], 0), wB = Object.fromEntries(keys.map((k) => [k, totB ? B[k] / totB : 0]));
-  const c = cme(p, years); // cùng bộ kỳ vọng với bộ tối ưu
+  const c = cme(p, years); // same expectations as the optimiser
   const fixed = { cash: Math.exp(lg(p.rCash)), dep1: Math.exp(lg(depNow(p))), dep: Math.exp(lg(p.rDep)) };
   const series = { A: Array.from({ length: n + 1 }, () => new Float64Array(paths)), B: Array.from({ length: n + 1 }, () => new Float64Array(paths)) };
   const mddA = new Float64Array(paths), mddB = new Float64Array(paths);
@@ -216,11 +216,11 @@ function simulate(A, B, years, p, paths = 2000) {
   return { A: band(series.A), B: band(series.B), mddA: q(mddA, 0.5), mddB: q(mddB, 0.5), beat, n };
 }
 
-function passiveIncome(mix, p) { // tr/năm, năm đầu
+function passiveIncome(mix, p) { // million/year, first year
   return mix.dep * depNow(p) / 100 + mix.cash * p.rCash / 100 + mix.bond * (INV?.bondMedian12m ?? p.rBond) / 100 + mix.equity * p.divEq / 100;
 }
 
-/** Vàng cần tăng bao nhiêu %/năm để hiện trạng hòa với mục tiêu (theo trung vị). */
+/** How much gold must rise per year for the current portfolio to match the target (by median). */
 function breakeven(A, B, years, p) {
   let lo = -10, hi = 40;
   const diff = (r) => { const s = simulate(A, B, years, { ...p, rGold: r }, 400); return s.A[s.n][1] - s.B[s.n][1]; };
@@ -229,11 +229,11 @@ function breakeven(A, B, years, p) {
   return (lo + hi) / 2;
 }
 
-/* ---------- thẻ so sánh các hồ sơ ---------- */
+/* ---------- profile comparison cards ---------- */
 let profileCardKey = "";
 function renderProfileCards(cur, total, p) {
   const y = p.horizon, defl = Math.pow(1 + p.infl / 100, y);
-  // Mọi thẻ có cùng cấu trúc và cùng số dòng (tiêu đề, biểu đồ, 6 lớp tài sản, 7 chỉ số) để CSS subgrid căn thẳng hàng
+  // Every card has the same structure and row count (title, chart, 6 asset classes, 7 metrics) so CSS subgrid lines them up
   const cards = [{ key: "cur", name: "Hiện trạng", mix: cur, base: true }]
     .concat(Object.keys(PROFILES).map((k) => ({ key: k, name: PROFILES[k].name, mix: targetMix(total, k) })));
   for (const c of cards) {
@@ -269,7 +269,7 @@ function renderProfileCards(cur, total, p) {
   }
 }
 
-/* ---------- hiển thị ---------- */
+/* ---------- rendering ---------- */
 let simKey = "";
 function renderPlan(st) {
   const p = planCfg();
@@ -308,7 +308,7 @@ function renderPlan(st) {
   $("#planNote").textContent = `Bảng trên là các bước điều chỉnh để danh mục khớp với khẩu vị ${PROFILES[p.profile].name}. Chuyển dần trong 12–18 tháng, không làm một lần; vàng bán theo kế hoạch giảm tỷ trọng vàng (Thực thi).`
     + (activeTilt(p.profile) ? ` Mục tiêu đã gồm điều chỉnh chiến thuật áp dụng ngày ${fmtDate(S.settings.tilt.at)} (Chiến lược › Điều chỉnh chiến thuật).` : "");
 
-  if (analysisAt) { analysisAt = new Date(); renderAnalysis(st); } // đã bấm Phân tích: cập nhật theo dữ liệu mới
+  if (analysisAt) { analysisAt = new Date(); renderAnalysis(st); } // already analysed: update with the new data
 
   const { profile, ...rest } = p;
   const cardKey = JSON.stringify([cur, rest, S.settings.minKeep, P.latest.premium, c.r]);
@@ -317,7 +317,7 @@ function renderPlan(st) {
 
   renderBacktest(cur, tgt);
   if (typeof renderGoldVN === "function") renderGoldVN();
-  // So sánh: chỉ chạy lại mô phỏng khi đầu vào thay đổi
+  // Comparison: re-run the simulation only when the inputs change
   const key = JSON.stringify([cur, tgt, p, P.latest.premium]);
   if (key === simKey) return;
   simKey = key;
@@ -331,12 +331,12 @@ function renderPlan(st) {
       ` Để so sánh: 10 năm qua vàng quy VND tăng ~14%/năm, là giai đoạn đặc biệt mạnh.`;
 }
 
-/* ---------- Kiểm định quá khứ (backtest): nếu đã chuyển sang cơ cấu dự án từ 1/6/12 tháng trước ---------- */
+/* ---------- Backtest: had the portfolio switched to the planned mix 1/6/12 months ago ---------- */
 const BT_WINDOWS = [[1, "1 tháng", "chg1m"], [6, "6 tháng", "chg6m"], [12, "1 năm", "chg1y"]];
 const BT_KEYS = ["gold", "cash", "dep", "bond", "equity", "sat"];
 const BT_LABEL = { gold: "Vàng SJC", cash: "Tiền mặt", dep: "Tiết kiệm", bond: "Quỹ trái phiếu", equity: "Cổ phiếu lõi", sat: "Vệ tinh" };
 
-/** Lợi nhuận thực tế của từng lớp trong `months` tháng gần nhất (số thập phân), null nếu thiếu dữ liệu. */
+/** Actual return of each class over the last `months` months (decimal), null if data is missing. */
 function pastReturns(months, chgKey, p) {
   const t = new Date(); t.setMonth(t.getMonth() - months);
   const d0 = t.toISOString().slice(0, 10), f = months / 12;
@@ -357,7 +357,7 @@ function renderBacktest(cur, tgt) {
   const tot = (m) => BT_KEYS.reduce((s, k) => s + (m[k] || 0), 0);
   const V = tot(cur), Tt = tot(tgt);
   const pc = (x) => (x == null ? "—" : (x >= 0 ? "+" : "−") + nf(Math.abs(x * 100), 1) + "%");
-  // Giữ nguyên = đúng tài sản đang giữ, tính ngược về giá trị lúc đó; dự án = giá trị lúc đó chia theo hồ sơ rồi tính tới hôm nay
+  // Hold = exactly the current holdings, valued back at that date; plan = that value split by profile, then carried to today
   const calc = (w) => {
     if (!V || BT_KEYS.some((k) => (cur[k] || tgt[k]) && w.r[k] == null)) return null;
     const past = {}, ps = {}, pe = {};
@@ -381,7 +381,7 @@ function renderBacktest(cur, tgt) {
     : `Nếu đã tái cơ cấu theo phân bổ chiến lược đang chọn từ ${last.label} trước, danh mục hôm nay sẽ ${last.c.B >= V ? "cao" : "thấp"} hơn hiện trạng khoảng <b>${money(Math.abs(last.c.B - V))}</b>. ` +
       `Kết quả nhìn lại phụ thuộc mạnh vào diễn biến vàng trong giai đoạn đó, nên dùng để hiểu rủi ro tập trung chứ không để đoán tương lai.`;
 
-  // Cơ cấu từng lớp cho một mốc
+  // Class mix for one point in time
   if (!W.some((w) => w.mo === btWin && w.c)) btWin = last ? last.mo : 12;
   $("#btWin").innerHTML = W.map((w) => `<button type="button" data-m="${w.mo}" class="${w.mo === btWin ? "on" : ""}"${w.c ? "" : " disabled"}>${w.label}</button>`).join("");
   $("#btWin").onclick = (e) => { const m = e.target.closest("button[data-m]"); if (!m || m.disabled) return; btWin = Number(m.dataset.m); renderBacktest(...btArgs); };
@@ -396,7 +396,7 @@ function renderBacktest(cur, tgt) {
     `<tr><td><b>Tổng</b></td><td></td><td><b>${money(c.V0)} → ${money(V)}</b></td><td><b>${money(c.V0)} → ${money(c.B)}</b></td><td class="${c.B >= V ? "up" : "down"}"><b>${signed(c.B - V)}</b></td></tr>`;
 }
 
-/* ---------- Rà soát danh mục (nút ở Thực thi › Việc cần làm): tính trên trình duyệt, không gửi dữ liệu đi đâu ---------- */
+/* ---------- Portfolio review (button in Execution › To-dos): computed in the browser, nothing is sent anywhere ---------- */
 let analysisAt = null;
 function renderAnalysis(st) {
   const p = planCfg(), cur = currentMix(st), total = Object.values(cur).reduce((a, b) => a + b, 0), tgt = targetMix(total);
@@ -406,7 +406,7 @@ function renderAnalysis(st) {
     const d = tgt[k] - cur[k];
     return { k, name, color, tip, d, act: Math.abs(d) < tol ? "hold" : d > 0 ? "up" : "down" };
   });
-  // Lộ trình: vàng theo lịch bán (đợt tháng này, sau đó nhịp cơ bản, không dưới mức giữ); lớp khác chuyển đều trong `months` tháng
+  // Path: gold follows the sell schedule (this month's tranche, then the base pace, not below the keep level); other classes move evenly over `months` months
   const goldPxAvg = st.gold ? cur.gold / st.gold : P.latest.sjc_buy;
   let goldDone = 0;
   const goldAt = (m) => {

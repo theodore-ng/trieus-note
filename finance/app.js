@@ -1,16 +1,16 @@
 "use strict";
-/* Quản lý tài chính (trước đây: Quản trị Vốn, Quản lý tài sản, Quỹ Vàng): theo dõi danh mục vàng/tiền mặt/tiết kiệm/chứng khoán và lộ trình bán vàng.
-   Dữ liệu cá nhân chỉ nằm trong localStorage của trình duyệt. Đơn vị tiền: triệu VND. */
+/* Finance (formerly "Quản trị Vốn", "Quản lý tài sản", "Quỹ Vàng"): tracks the gold / cash / savings / securities portfolio and the gold sell-down path.
+   Personal data lives only in the browser's localStorage (or Supabase when signed in). Currency unit: million VND. */
 
 const KEY = "quyvang_v1";
 const PRICE_URLS = ["https://raw.githubusercontent.com/theodore-ng/trieus-note/main/data/prices.json", "../data/prices.json"];
 const PNJ_URL = "https://edge-api.pnj.io/ecom-frontend/v1/get-gold-price?zone=00";
 const DEFAULT_SETTINGS = { minKeep: 0, dcaMonths: 12, tranche: 1, extra: 1, premHigh: 10, premLow: 3, xauConfirm: 4450, xauSupport: 3900 };
 
-/* Loại vàng: định giá theo giá mua vào tương ứng; "khác" dùng giá người dùng nhập (tr/lượng). */
+/* Gold kinds: valued at the matching buy price; "other" uses the price the user enters (million/lượng). */
 const GOLD_KINDS = { sjc: "SJC miếng", ring: "Nhẫn 9999", other: "Khác (nhập giá)" };
-/* Chứng khoán & tài sản khác (S.sec): giá theo đồng/đơn vị (unit 1e6 → triệu), riêng "other" nhập theo triệu.
-   cls = lớp tài sản trong phân bổ (plan.js); "other" không tham gia phân bổ. */
+/* Securities & other assets (S.sec): price per unit in VND (unit 1e6 → million), except "other", entered in millions.
+   cls = asset class used in allocation (plan.js); "other" is left out of allocation. */
 const SEC_TYPES = {
   stock: { name: "Cổ phiếu", cls: "sat", unit: 1e6 },
   etf: { name: "ETF", cls: "equity", unit: 1e6 },
@@ -19,13 +19,13 @@ const SEC_TYPES = {
   other: { name: "Tài sản khác", cls: "other", unit: 1 },
 };
 
-let S = null;          // trạng thái người dùng
-let P = null;          // giá: {updated, latest, history[]}
+let S = null;          // user state
+let P = null;          // prices: {updated, latest, history[]}
 let livePNJ = false;
 let range = 365;
 const charts = {};
 
-/* ---------- tiện ích ---------- */
+/* ---------- helpers ---------- */
 const $ = (s) => document.querySelector(s);
 const uid = () => Math.random().toString(36).slice(2, 10);
 const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
@@ -35,13 +35,13 @@ const money = (tr) => (Math.abs(tr) >= 1000 ? nf(tr / 1000, 2) + " tỷ" : nf(tr
 const signed = (tr) => (tr >= 0 ? "+" : "−") + money(Math.abs(tr));
 const pct = (x) => (x >= 0 ? "+" : "−") + nf(Math.abs(x * 100), 1) + "%";
 const cls = (x) => (x >= 0 ? "up" : "down");
-/** Tăng/giảm kiểu bảng giá chứng khoán: ▲ xanh, ▼ đỏ, ■ đứng giá. */
+/** Price-board style change: ▲ green, ▼ red, ■ unchanged. */
 const chg = (d, text) => {
   const k = Math.abs(d) < 1e-9 ? "flat" : d > 0 ? "up" : "down";
   return `<span class="chg ${k}">${{ up: "▲", down: "▼", flat: "■" }[k]} ${text}</span>`;
 };
 const fmtDate = (d) => (d ? d.split("-").reverse().join("/") : "—");
-/** Lịch sử giá trong `days` ngày lịch gần nhất (lịch sử chỉ có ngày giao dịch, nên không cắt theo số điểm). */
+/** Price history for the last `days` calendar days (history has trading days only, so do not cut by point count). */
 const historySince = (days) => {
   if (!days || !P.history.length) return P.history;
   const t = new Date(P.history.at(-1).d); t.setDate(t.getDate() - days);
@@ -53,7 +53,7 @@ const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v
 if (window.Chart) Chart.defaults.font.family = '"Be Vietnam Pro", system-ui, sans-serif';
 const daysBetween = (a, b) => (new Date(b) - new Date(a)) / 864e5;
 
-/* ---------- lưu trữ: Supabase (nếu đã cấu hình) hoặc trình duyệt ---------- */
+/* ---------- storage: Supabase (when configured) or the browser ---------- */
 const CFG = window.QV_CONFIG || {};
 const sb = CFG.supabaseUrl && CFG.supabaseKey && window.supabase ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey) : null;
 let user = null, saveTimer = null;
@@ -77,15 +77,15 @@ function validState(x) {
   return x && x.v === 1 && Array.isArray(x.lots) && Array.isArray(x.tx) && typeof x.cash0 === "number";
 }
 
-/* ---------- giá ---------- */
+/* ---------- prices ---------- */
 async function loadPrices() {
   for (const u of PRICE_URLS) {
     try {
       const r = await fetch(u + "?t=" + Date.now(), { cache: "no-store" });
       if (r.ok) { P = await r.json(); break; }
-    } catch { /* thử nguồn tiếp theo */ }
+    } catch { /* try the next source */ }
   }
-  try { // giá SJC trực tiếp từ PNJ (cho phép CORS)
+  try { // live SJC price from PNJ (CORS allowed)
     const j = await (await fetch(PNJ_URL, { cache: "no-store" })).json();
     const m = Object.fromEntries(j.data.map((r) => [r.masp, r]));
     const f = (v) => (Number(v) * 10) / 1000;
@@ -97,7 +97,7 @@ async function loadPrices() {
     Object.assign(h, live, { est: false });
     Object.assign(P.latest, live, { d });
     livePNJ = true;
-  } catch { /* dùng giá trong prices.json */ }
+  } catch { /* fall back to prices.json */ }
   if (P?.latest?.world) P.latest.premium = P.latest.sjc_sell / P.latest.world - 1;
 }
 const priceOn = (d) => {
@@ -106,7 +106,7 @@ const priceOn = (d) => {
   return best || P.history[0];
 };
 
-/* ---------- định giá theo loại tài sản ---------- */
+/* ---------- valuation by asset kind ---------- */
 function goldPx(l, p) {
   if (l.kind === "ring") return p.ring_buy ?? p.sjc_buy * ((P.latest.ring_buy ?? P.latest.sjc_buy) / P.latest.sjc_buy);
   if (l.kind === "other") return l.price ?? l.cost ?? p.sjc_buy;
@@ -114,7 +114,7 @@ function goldPx(l, p) {
 }
 const goldValue = (lots, p) => lots.reduce((s, l) => s + l.rem * goldPx(l, p), 0);
 
-/** Giá tự động từ data/invest.json (VNDirect, fmarket), đồng/đơn vị; null nếu mã không có trong dữ liệu. */
+/** Automatic price from data/invest.json (VNDirect, fmarket), VND per unit; null if the symbol is not in the data. */
 function autoPx(h) {
   if (typeof INV === "undefined" || !INV || !h.code) return null;
   const c = h.code.toUpperCase(), f = (list) => list?.find((x) => x.code === c);
@@ -122,7 +122,7 @@ function autoPx(h) {
   if (h.type === "fund") return (f(INV.equityFunds) || f(INV.bondFunds))?.nav ?? null;
   return null;
 }
-/** Giá đang dùng: nhập tay > tự động > giá vốn (trái phiếu, tài sản khác). */
+/** Price in use: manual > automatic > cost (bonds, other assets). */
 function secPx(h) {
   if (h.price != null) return { p: h.price, src: "tay" };
   const a = autoPx(h);
@@ -139,14 +139,14 @@ function secClass(h) {
   const c = (h.code || "").toUpperCase();
   return typeof INV !== "undefined" && INV?.bondFunds?.some((x) => x.code === c) ? "bond" : "equity";
 }
-/** Giá trị chứng khoán & tài sản khác theo lớp; chỉ tính mã đã mua trước/đúng ngày `d` (không có lịch sử giá: dùng giá hiện tại). */
+/** Value of securities & other assets by class; only holdings bought on/before day `d` (no price history: uses today's price). */
 function secMix(d = "9999-12-31") {
   const m = { bond: 0, equity: 0, sat: 0, other: 0 };
   for (const h of S.sec || []) if (!h.date || h.date <= d) m[secClass(h)] += secValue(h);
   return m;
 }
 
-/* ---------- tính toán danh mục ---------- */
+/* ---------- portfolio maths ---------- */
 const txSorted = () => [...S.tx].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.seq - b.seq));
 
 function depValue(dep, d) {
@@ -154,7 +154,7 @@ function depValue(dep, d) {
   return dep.amount * (1 + (dep.rate / 100) * days / 365);
 }
 
-/** Phát lại giao dịch đến ngày `upto` (bao gồm). */
+/** Replay transactions up to and including day `upto`. */
 function derive(upto = "9999-12-31") {
   const lots = S.lots.map((l) => ({ ...l, rem: l.luong, src: "init" }));
   let cash = S.cash0, realized = 0, unknownSold = 0;
@@ -177,7 +177,7 @@ function derive(upto = "9999-12-31") {
       cash += t.luong * t.price; realized += pnl; unknownSold += unknown;
       sales.push({ ...t, pnl, unknown });
     } else if (t.type === "dep_open") {
-      if (!t.ext) cash -= t.amount; // ext: sổ đã có từ trước, không trừ tiền mặt
+      if (!t.ext) cash -= t.amount; // ext: deposit that existed before, does not reduce cash
       deps[t.id] = { ...t, closed: null };
     } else if (t.type === "dep_close") {
       const dep = deps[t.depId];
@@ -201,8 +201,8 @@ function valueOn(d) {
   return { gold: goldValue(st.lots, p), cash: st.cash, dep: st.depVal, sec: m.bond + m.equity + m.sat + m.other, est: !!p.est };
 }
 
-/** Thay đổi NAV so với phiên trước, tách theo nguyên nhân: phần do giá (vàng = số lượng giữ ở phiên trước × chênh giá mua;
-    tiết kiệm = lãi cộng thêm), phần còn lại = giao dịch trong ngày (bán/mua, nạp/rút) và chứng khoán (chưa có giá phiên trước). */
+/** NAV change vs the previous session, split by cause: price effect (gold = quantity held at the previous session × buy-price change;
+    savings = accrued interest), the rest = same-day transactions (sell/buy, deposit/withdraw) and securities (no previous-session price yet). */
 function dayDrivers(prevDate, d, dayD) {
   const sp = derive(prevDate), Lp = priceOn(prevDate), L = P.latest, out = [];
   let goldD = 0, qty = 0;
@@ -216,7 +216,7 @@ function dayDrivers(prevDate, d, dayD) {
   return out.sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
 }
 
-/* ---------- lộ trình ---------- */
+/* ---------- sell-down path ---------- */
 function glide(st) {
   const g = S.settings, L = P.latest, prem = L.premium ?? 0, xau = L.xau ?? 0;
   const sold = st.sales.reduce((s, x) => s + x.luong, 0);
@@ -237,12 +237,12 @@ function glide(st) {
   return { sold, remaining, qty, why, soldThisMonth, left: Math.max(qty - soldThisMonth, 0), gk };
 }
 
-/** Tăng trưởng tổng tài sản bình quân năm (CAGR của NAV), loại tiền nạp/rút từ bên ngoài.
-    Bắt đầu = ngày mua sớm nhất của các lô vàng ban đầu; tài sản lúc đó = vàng theo giá vốn + tiền mặt ban đầu
-    + chứng khoán/sổ tiết kiệm có trước ngày đó (theo giá vốn). Sau đó: nạp/rút tiền mặt, lô vàng thêm không trừ tiền mặt,
-    sổ tiết kiệm có từ trước, chứng khoán khai báo thêm (không trừ tiền mặt) là dòng tiền ngoài. Không có nạp/rút thì
-    đúng bằng (NAV hôm nay ÷ NAV đầu)^(1/năm) − 1; có nạp/rút thì là lãi suất làm cân bằng các dòng đó (XIRR trên NAV).
-    Dưới 1 năm thì không năm hóa (chuẩn GIPS). */
+/** Annualised total-asset growth (CAGR of NAV), excluding external deposits/withdrawals.
+    Start = earliest purchase date of the initial gold lots; assets then = gold at cost + initial cash
+    + securities/savings held before that date (at cost). After that: cash deposits/withdrawals, gold lots added without spending cash,
+    pre-existing savings deposits and securities declared later (without spending cash) are external flows. With no flows this is
+    exactly (NAV today ÷ NAV at start)^(1/years) − 1; with flows it is the rate that balances them (XIRR on NAV).
+    Not annualised under 1 year (GIPS standard). */
 function navGrowth(L, d, total) {
   const dated = S.lots.filter((l) => l.date).map((l) => l.date).sort();
   if (!dated.length) return null;
@@ -263,7 +263,7 @@ function navGrowth(L, d, total) {
     if (h.cost == null) { skipVal += secValue(h); continue; }
     add(h.date || t0, (secQty(h) * h.cost) / SEC_TYPES[h.type].unit);
   }
-  // Lô vàng chưa có giá vốn: không biết giá trị lúc đầu nên bỏ cả phần giá trị hôm nay
+  // Gold lots without a cost: the starting value is unknown, so today's value is left out as well
   const lotsNow = derive(d).lots;
   for (const l of lotsNow) if (l.cost == null) skipVal += l.rem * goldPx(l, L);
   const navNow = total - skipVal;
@@ -276,7 +276,7 @@ function navGrowth(L, d, total) {
   return { rate, years, t0, nav0, navNow, contrib, cum: navNow / (nav0 + contrib) - 1, skipGold };
 }
 
-/* ---------- hiển thị ---------- */
+/* ---------- rendering ---------- */
 function render() {
   const st = derive();
   const L = P.latest, d = today();
@@ -289,7 +289,7 @@ function render() {
   const secUnreal = (S.sec || []).reduce((s, h) => s + (secGain(h) ?? 0), 0);
   const pnl = unreal + st.realized + st.interest + secUnreal;
 
-  // Thanh tiêu đề: giá vàng SJC mua/bán hôm nay, tăng/giảm so với phiên trước
+  // Header bar: today's SJC gold buy/sell price, change vs the previous session
   const Y = P.history.length > 1 ? P.history.at(-2) : null;
   const gp = (label, now, before) => `<span class="gp"><span class="muted">${label}</span> <b>${nf(now, 1)}</b>${before ? " " + chg(now - before, nf(Math.abs(now - before), 1)) : ""}</span>`;
   $("#priceStamp").innerHTML = `<span class="muted">Vàng SJC</span>${gp("Mua", L.sjc_buy, Y?.sjc_buy)}${gp("Bán", L.sjc_sell, Y?.sjc_sell)}`;
@@ -318,7 +318,7 @@ function render() {
   }
   if (st.errors.length) alert(st.errors.join("\n"));
 
-  // lộ trình
+  // sell-down path
   const g = glide(st), gs = S.settings;
   const plan = g.sold + g.remaining;
   $("#glideBar").style.width = (plan ? (g.sold / plan) * 100 : 100) + "%";
@@ -334,7 +334,7 @@ function render() {
     : g.qty === 0 ? "tháng này: tạm dừng" : g.left === 0 ? "tháng này: đã đủ đợt" : `tháng này: bán ${nf(g.left, g.left % 1 ? 1 : 0)} lượng`);
   $("#glideHead").innerHTML = `Khẩu vị rủi ro đang áp dụng: <b>${esc(PROFILES[planCfg().profile]?.name || "")}</b> → giữ <b>${nf(g.gk.keep, 0)} lượng</b>, cần bán <b>${nf(g.remaining, 2)} lượng</b>. Đổi khẩu vị rủi ro ở <a href="#strategy" data-focus="profileCards">Chiến lược › Phân bổ chiến lược</a>.`;
 
-  // Lịch bán dự kiến: tháng này theo tín hiệu hiện tại, các tháng sau theo nhịp cơ bản
+  // Planned sales: this month from current signals, later months at the base pace
   const sched = [];
   let rem = g.remaining, [yy, mm] = today().split("-").map(Number);
   for (let i = 0; rem > 1e-9 && i < 36; i++) {
@@ -349,7 +349,7 @@ function render() {
      <p class="muted small">Dự kiến hoàn tất: <b>${sched.at(-1)?.label || "—"}</b> (${sched.length} tháng). Các tháng sau tính theo nhịp cơ bản ${gs.tranche} lượng/tháng; khi đến kỳ sẽ tăng/giảm theo premium và giá vàng.</p>`;
   $("#glideRule").textContent = `Số lượng giữ lại đi theo phân bổ chiến lược đang chọn. Quy tắc (chỉnh ở mục bên dưới): ${gs.tranche} lượng/tháng; bán thêm ${gs.extra} khi premium > ${gs.premHigh}% hoặc vàng TG ≥ $${gs.xauConfirm}; dừng khi premium < ${gs.premLow}% hoặc vàng TG < $${gs.xauSupport}. Tiền thu về: quỹ khẩn cấp → tiết kiệm bậc thang 3–6–12 tháng.`;
 
-  // Tổng quan: thu nhập thụ động, tiến độ giảm tỷ trọng vàng, NAV 3 tháng
+  // Overview: passive income, gold-weight reduction progress, 3M NAV
   const pc = planCfg(), mixNow = currentMix(st), inv = Object.values(mixNow).reduce((a, b) => a + b, 0);
   const incNow = passiveIncome(mixNow, pc) / 12, incTgt = passiveIncome(targetMix(inv), pc) / 12;
   $("#kInc").textContent = `${money(incNow)}/tháng`;
@@ -373,9 +373,9 @@ function render() {
   sellPreview();
 }
 
-/** Giải ngân tiền nhàn rỗi (tiền mặt vượt quỹ khẩn cấp, vd tiền bán vàng) theo phân bổ chiến lược đang chọn:
-    cổ phiếu lõi theo đợt DCA tháng này (trừ phần đã mua trong tháng) → quỹ trái phiếu → tiền gửi có kỳ hạn
-    → phần còn lại để kỳ hạn ngắn chờ các đợt cổ phiếu sau. Tính lại mỗi lần ghi giao dịch nên tự giảm khi đã làm. */
+/** Deploy idle cash (cash above the emergency fund, e.g. gold-sale proceeds) according to the selected strategic allocation:
+    core equity in this month's DCA tranche (minus what was bought this month) → bond fund → term deposits
+    → the rest in short terms while waiting for later equity tranches. Recomputed on every transaction, so it shrinks as steps are done. */
 function deployTodo(st, d) {
   const out = [], cur = currentMix(st), total = Object.values(cur).reduce((a, b) => a + b, 0);
   if (!total) return out;
@@ -384,7 +384,7 @@ function deployTodo(st, d) {
   if (cur.cash < tgt.cash - 1) out.push({ ic: "!", t: `Quỹ khẩn cấp còn thiếu ${money(tgt.cash - cur.cash)}`, s: `Mục tiêu ${money(tgt.cash)} tiền mặt; ưu tiên bù trước khi giải ngân` });
   if (free < 1) return out;
   const ym = d.slice(0, 7), name = PROFILES[planCfg().profile]?.name || "";
-  // Cổ phiếu lõi: đợt DCA của tháng = (khoản thiếu đầu tháng) / số tháng, trừ phần đã mua trong tháng
+  // Core equity: this month's DCA tranche = (shortfall at the start of the month) / months left, minus this month's purchases
   const boughtEq = (S.sec || []).filter((h) => (h.date || "").startsWith(ym) && secClass(h) === "equity").reduce((s, h) => s + secValue(h), 0);
   const gapEq = Math.max(tgt.equity - cur.equity, 0);
   const eqNow = Math.min(Math.max((gapEq + boughtEq) / months - boughtEq, 0), gapEq, free);
@@ -395,7 +395,7 @@ function deployTodo(st, d) {
       s: `${split || "ETF chỉ số VN30/VN Diamond"}. Còn thiếu ${money(gapEq - eqNow)} so với mục tiêu ${name}, chia ${months} tháng`, go: ["execution", "investBody", "Chi tiết"] });
     free -= eqNow;
   } else if (boughtEq >= 1) out.push({ done: 1, ic: "✓", t: `Đã mua cổ phiếu lõi tháng này (${money(boughtEq)})`, s: "Đợt DCA tiếp theo: tháng sau" });
-  // Vệ tinh (khẩu vị Tăng trưởng mạnh): quỹ cổ phiếu tăng trưởng, cùng nhịp DCA
+  // Satellite (Aggressive growth profile): growth equity funds, same DCA pace
   const boughtSat = (S.sec || []).filter((h) => (h.date || "").startsWith(ym) && secClass(h) === "sat").reduce((s, h) => s + secValue(h), 0);
   const gapSat = Math.max(tgt.sat - cur.sat, 0);
   const satNow = Math.min(Math.max((gapSat + boughtSat) / months - boughtSat, 0), gapSat, free);
@@ -423,7 +423,7 @@ function deployTodo(st, d) {
   return out;
 }
 
-/** Việc cần làm hôm nay: rút ra từ lộ trình bán vàng, tiết kiệm đáo hạn, giải ngân tiền nhàn rỗi, dữ liệu còn thiếu. */
+/** Today's to-dos: from the gold sell-down path, maturing deposits, idle-cash deployment, missing data. */
 function renderTodo(st, g, L) {
   const items = [], d = today();
   if (g.remaining > 0) {
@@ -447,9 +447,9 @@ function renderTodo(st, g, L) {
     : `<li class="done"><span class="ic">✓</span><div class="tx">Không có việc cần làm hôm nay.</div></li>`;
 }
 
-/* ---------- Danh mục › Nắm giữ & giao dịch ----------
-   Ô sửa trực tiếp: data-edit="src:id:field" (src = init → S.lots, tx → S.tx, sec → S.sec).
-   Cột: [field, nhãn, kiểu]; kiểu: num | date | text | sel:giá trị=nhãn,... | code (mã, gợi ý từ dữ liệu). */
+/* ---------- Portfolio › Holdings & transactions ----------
+   Inline edit cells: data-edit="src:id:field" (src = init → S.lots, tx → S.tx, sec → S.sec).
+   Columns: [field, label, type]; type: num | date | text | sel:value=label,... | code (symbol, suggested from data). */
 const SEC_GROUPS = {
   eq: { title: "Cổ phiếu & ETF", types: ["stock", "etf"], cols: [["type", "Loại", "sel:stock=Cổ phiếu,etf=ETF"], ["code", "Mã", "code"], ["qty", "Số lượng", "num"], ["cost", "Giá vốn TB (đ)", "num"], ["date", "Ngày mua", "date"], ["broker", "Công ty CK", "text"], ["price", "Giá hiện tại (đ)", "num"]],
     note: "Giá hiện tại để trống = tự động lấy giá (VNDirect, cập nhật 4 lần/ngày) nếu mã có trong dữ liệu; mã khác cần nhập tay. Cổ phiếu tự chọn tính là Vệ tinh, ETF là Cổ phiếu lõi." },
@@ -473,7 +473,7 @@ function cell(src, id, field, val, kind, extra = "") {
   return `<input ${attrs} ${extra} value="${esc(val ?? "")}" ${key}>`;
 }
 
-/** Dựng khung các khối chứng khoán (một lần): bảng + form thêm mới tạo từ SEC_GROUPS. */
+/** Build the securities blocks once: table + add form generated from SEC_GROUPS. */
 function buildSecAdjust() {
   if ($("#secAdjust").dataset.built) return;
   $("#secAdjust").dataset.built = 1;
@@ -498,7 +498,7 @@ function buildSecAdjust() {
 function renderAdjust(st) {
   buildSecAdjust();
   const L = P.latest, del = (attr, id) => `<td><button type="button" class="ghost" ${attr}="${id}">Xóa</button></td>`;
-  // Vàng
+  // Gold
   $("#adjLots").innerHTML = `<tr><th>Loại</th><th>Ngày mua</th><th>Số lượng (lượng)</th><th>Giá vốn (tr/lượng)</th><th>Giá hiện tại (tr/lượng)</th><th>Nơi mua / ghi chú</th><th>Còn lại</th><th>Giá trị</th><th>Lãi/lỗ chưa chốt</th><th></th></tr>` +
     st.lots.map((l) => { const px = goldPx(l, L), gain = l.cost == null ? null : l.rem * (px - l.cost); return `<tr>
       <td>${cell(l.src, l.id, "kind", l.kind || "sjc", "sel:" + Object.entries(GOLD_KINDS).map(([k, n]) => `${k}=${n}`).join(","))}</td>
@@ -511,10 +511,10 @@ function renderAdjust(st) {
       <td class="${gain == null ? "muted" : cls(gain)}">${gain == null ? "chưa có giá vốn" : `${signed(gain)} (${pct(px / l.cost - 1)})`}</td>
       ${l.src === "init" ? del("data-dellot", l.id) : del("data-del", l.id)}</tr>`; }).join("");
   $("#accSum-gold").textContent = `${nf(st.gold, 2)} lượng · ${money(goldValue(st.lots, L))}`;
-  // Tiền mặt
+  // Cash
   $("#adjCashNow").textContent = money(st.cash);
   $("#accSum-cash").textContent = money(st.cash);
-  // Tiết kiệm
+  // Savings
   const open = st.deps.filter((x) => !x.closed), d = today();
   $("#adjDeps").innerHTML = open.length
     ? `<tr><th>Ngân hàng</th><th>Ngày gửi</th><th>Số tiền (tr)</th><th>Lãi (%/năm)</th><th>Kỳ hạn (tháng)</th><th>Lãi dồn tích</th><th>Đáo hạn</th><th></th><th></th></tr>` +
@@ -529,7 +529,7 @@ function renderAdjust(st) {
         <td><button type="button" class="ghost" data-close="${x.id}">Tất toán</button></td>${del("data-del", x.id)}</tr>`; }).join("")
     : `<tr><td class="muted">Không có khoản tiết kiệm đang gửi.</td></tr>`;
   $("#accSum-dep").textContent = `${open.length} sổ · ${money(st.depVal)}`;
-  // Chứng khoán & tài sản khác
+  // Securities & other assets
   for (const [g, G] of Object.entries(SEC_GROUPS)) {
     const list = (S.sec || []).filter((h) => G.types.includes(h.type));
     $(`#adj-${g}`).innerHTML = list.length
@@ -546,7 +546,7 @@ function renderAdjust(st) {
   }
 }
 
-/** Áp dụng một ô sửa; từ chối nếu làm sai lệch giao dịch đã có. */
+/** Apply one inline edit; reject it if it would break existing transactions. */
 function applyEdit(el) {
   const [src, id, field] = el.dataset.edit.split(":");
   const obj = src === "init" ? S.lots.find((l) => l.id === id) : src === "sec" ? S.sec.find((h) => h.id === id) : S.tx.find((t) => t.id === id);
@@ -593,7 +593,7 @@ function renderTx(st) {
   $("#accSum-tx").textContent = rows.length ? `${rows.length} giao dịch` : "";
 }
 
-/** NAV 3 tháng gần nhất (biểu đồ nhỏ trong ô NAV). */
+/** NAV over the last 3 months (sparkline in the NAV tile). */
 function renderSpark() {
   const H = historySince(90), v = H.map((h) => { const x = valueOn(h.d); return x.gold + x.cash + x.dep + x.sec; });
   if (v.length < 2) return;
@@ -604,7 +604,7 @@ function renderSpark() {
   $("#kSpark").innerHTML = `3M ${chg(v.at(-1) - v[0], `${money(Math.abs(v.at(-1) - v[0]))} (${pct(v.at(-1) / v[0] - 1)})`)}`;
 }
 
-/** Cơ cấu tài sản: hiện tại so với mục tiêu của khẩu vị đang chọn, thanh lệch tỷ trọng (điểm %). */
+/** Asset allocation: current vs the selected profile's target, allocation-gap bars (percentage points). */
 function renderAlloc(st) {
   const cur = currentMix(st), inv = Object.values(cur).reduce((a, b) => a + b, 0), tgt = targetMix(inv), other = secMix().other;
   const w = (v) => (inv ? (v / inv) * 100 : 0);
@@ -618,7 +618,7 @@ function renderAlloc(st) {
         <td class="drift">${Math.abs(d) < 1 ? '<span class="muted">Khớp</span>' : `<span class="dbar ${k}"><i style="width:${(Math.abs(d) / maxD) * 100}%"></i></span><span class="${k}">${d > 0 ? "+" : "−"}${nf(Math.abs(d), 0)}</span>`}</td></tr>`;
     }).join("") +
     (other > 0 ? `<tr><td><span class="dot" style="background:${css("--muted")}"></span>Tài sản khác</td><td>${money(other)}</td><td colspan="3" class="muted">không tham gia phân bổ</td></tr>` : "");
-  // Hai biểu đồ tròn cùng bảng màu: hiện tại (kể cả tài sản khác) và mục tiêu của khẩu vị đang chọn
+  // Two pie charts with the same palette: current (incl. other assets) and the selected profile's target
   $("#allocTgtCap").textContent = `Mục tiêu · ${PROFILES[planCfg().profile].name}`;
   const pie = (key, el, items) => {
     const data = { labels: items.map((x) => x[0]), datasets: [{ data: items.map((x) => x[1]), backgroundColor: items.map((x) => x[2]), borderWidth: 0 }] };
@@ -647,7 +647,7 @@ function renderCharts(st) {
     ...((S.sec || []).length ? [ds("Chứng khoán & khác", "sec", css("--equity"))] : [])] };
   const fundOpt = structuredClone(base);
   fundOpt.scales.y.stacked = true;
-  fundOpt.scales.y.beginAtZero = true; // vùng xếp chồng: trục bắt đầu từ 0 để lớp dưới cùng (vàng) không bị cắt khi cơ cấu thay đổi
+  fundOpt.scales.y.beginAtZero = true; // stacked area: axis starts at 0 so the bottom layer (gold) is not cut off when the mix changes
   fundOpt.scales.y.ticks.callback = (v) => money(v);
   fundOpt.plugins.tooltip = { callbacks: { label: (c) => `${c.dataset.label}: ${money(c.parsed.y)}`, footer: (items) => "Tổng: " + money(items.reduce((s, i) => s + i.parsed.y, 0)) + (est[items[0].dataIndex] ? " (giá ước tính)" : "") } };
   if (charts.fund) charts.fund.destroy();
@@ -679,7 +679,7 @@ function sellPreview() {
   $("#sellPreview").innerHTML = `Thu về ${money(q * p)} · lãi chốt ${signed(pnl)}${unk ? ` (chưa tính ${nf(unk, 2)} lượng chưa có giá vốn)` : ""} · còn lại ${nf(st.gold - q, 2)} lượng`;
 }
 
-/* ---------- thao tác ---------- */
+/* ---------- actions ---------- */
 function addTx(t) {
   t.id = t.id || uid(); t.seq = Date.now();
   S.tx.push(t);
@@ -733,7 +733,7 @@ function bind() {
     if (addTx(t)) { f.luong.value = ""; f.note.value = ""; alert("Đã ghi nhận. Nhớ xuất file sao lưu."); }
   };
 
-  // Gửi tiết kiệm: mới (trừ tiền mặt) hoặc sổ đã có từ trước (ext, không trừ)
+  // Savings deposit: new (reduces cash) or pre-existing (ext, does not)
   $("#depForm").onsubmit = (e) => {
     e.preventDefault();
     const f = e.target, amount = num(f.amount.value), fromCash = f.fromCash.checked;
@@ -750,7 +750,7 @@ function bind() {
     if (addTx({ type: "cash", date: f.date.value, amount: num(f.amount.value), note: f.note.value.trim() })) { f.amount.value = ""; f.note.value = ""; }
   };
 
-  // Thêm lô vàng: mua mới (giao dịch, trừ tiền mặt) hoặc vàng đã có từ trước (lô ban đầu)
+  // Add a gold lot: new purchase (transaction, reduces cash) or gold already held (initial lot)
   $("#lotForm").onsubmit = (e) => {
     e.preventDefault();
     const f = e.target, kind = f.kind.value;
@@ -852,7 +852,7 @@ function bind() {
   $("#btnReset").onclick = async () => {
     if (!confirm("Xóa toàn bộ dữ liệu trong trình duyệt này? Hãy xuất sao lưu trước.")) return;
     if (prompt('Gõ "XOA" để xác nhận') !== "XOA") return;
-    try { localStorage.removeItem(KEY); } catch { /* bỏ qua */ }
+    try { localStorage.removeItem(KEY); } catch { /* ignore */ }
     if (sb) await sb.from("portfolios").delete().eq("user_id", user.id);
     location.reload();
   };
@@ -888,7 +888,7 @@ async function afterLogin(u) {
   const { data, error } = await sb.from("portfolios").select("data").eq("user_id", u.id).maybeSingle();
   if (error) { alert("Không tải được dữ liệu: " + error.message); return; }
   if (data && validState(data.data)) { S = data.data; start(); return; }
-  const local = load(); // lần đầu đăng nhập: đề nghị chuyển dữ liệu đang có trên trình duyệt lên tài khoản
+  const local = load(); // first sign-in: offer to move the data already in this browser to the account
   if (validState(local) && confirm("Tìm thấy dữ liệu trên trình duyệt này. Chuyển lên tài khoản của bạn?")) {
     S = local; save(); start(); return;
   }

@@ -1,14 +1,14 @@
-// Tab chính theo hash (#portfolio, #market, #strategy, #execution, #account): nút Back và link chia sẻ vẫn hoạt động.
-// Mỗi tab có mục con (.subnav button[data-sub] ↔ .subpage[data-sub]); mục con đang mở được nhớ theo từng tab.
+// Main tabs by hash (#portfolio, #market, #strategy, #execution, #account): the Back button and shared links keep working.
+// Each tab has sub-sections (.subnav button[data-sub] ↔ .subpage[data-sub]); the open sub-section is remembered per tab.
 (() => {
   const SUB_KEY = "quyvang_sub";
   const panels = [...document.querySelectorAll(".panel[data-tab]")];
   const ids = panels.map((p) => p.dataset.tab);
   const panelOf = (id) => panels.find((p) => p.dataset.tab === id);
-  // Hash của bố cục cũ (trước 11/2026) → tab mới, để link/bookmark cũ vẫn mở đúng chỗ
+  // Hashes from the old layout (before 11/2026) → new tabs, so old links/bookmarks still land in the right place
   const OLD = { info: "market", assets: "portfolio", me: "portfolio", about: "account" };
   let subs = {};
-  try { subs = JSON.parse(localStorage.getItem(SUB_KEY)) || {}; } catch { /* bỏ qua */ }
+  try { subs = JSON.parse(localStorage.getItem(SUB_KEY)) || {}; } catch { /* ignore */ }
 
   function showSub(panel, name) {
     const secs = [...panel.querySelectorAll(":scope > .subpage[data-sub]")];
@@ -17,7 +17,7 @@
     secs.forEach((s) => (s.hidden = s.dataset.sub !== name));
     panel.querySelectorAll(":scope > .subnav button").forEach((b) => b.classList.toggle("on", b.dataset.sub === name));
     subs[panel.dataset.tab] = name;
-    try { localStorage.setItem(SUB_KEY, JSON.stringify(subs)); } catch { /* bỏ qua */ }
+    try { localStorage.setItem(SUB_KEY, JSON.stringify(subs)); } catch { /* ignore */ }
   }
 
   function show(id) {
@@ -37,7 +37,7 @@
     e.preventDefault();
     if (a.hash !== location.hash) history.pushState(null, "", a.hash);
     show(a.hash.slice(1));
-    // Link nhanh (data-focus): mở đúng mục con chứa phần tử, cuộn tới và đặt con trỏ vào ô đầu.
+    // Quick links (data-focus): open the sub-section containing the element, scroll to it and focus its first input.
     const f = a.dataset.focus && document.getElementById(a.dataset.focus);
     const sec = f?.closest(".subpage[data-sub]");
     if (sec) showSub(sec.closest(".panel"), sec.dataset.sub);
@@ -50,21 +50,21 @@
   addEventListener("popstate", () => show(location.hash.slice(1)));
   show(location.hash.slice(1));
 
-  // Khối thu gọn (details[data-k]): nhớ đóng/mở trên máy; mở ra thì vẽ lại biểu đồ bên trong cho đúng kích thước.
+  // Collapsible blocks (details[data-k]): open/closed state remembered on the device; charts inside are redrawn on open to fit.
   const OPEN_KEY = "quyvang_open";
   let opened = {};
-  try { opened = JSON.parse(localStorage.getItem(OPEN_KEY)) || {}; } catch { /* bỏ qua */ }
+  try { opened = JSON.parse(localStorage.getItem(OPEN_KEY)) || {}; } catch { /* ignore */ }
   document.querySelectorAll("details[data-k]").forEach((d) => {
     const k = d.dataset.k;
     if (k in opened) d.open = !!opened[k];
     d.addEventListener("toggle", () => {
       opened[k] = d.open;
-      try { localStorage.setItem(OPEN_KEY, JSON.stringify(opened)); } catch { /* bỏ qua */ }
+      try { localStorage.setItem(OPEN_KEY, JSON.stringify(opened)); } catch { /* ignore */ }
       if (d.open) d.querySelectorAll("canvas").forEach((c) => window.Chart?.getChart(c)?.resize());
     });
   });
 
-  // Phiên bản = tham số ?v= của style.css (tăng mỗi lần deploy).
+  // Version = the ?v= parameter of style.css (bumped on every deploy).
   const v = document.querySelector('link[href*="style.css"]')?.getAttribute("href").match(/v=([\w.-]+)/);
   if (v) document.getElementById("appVer").textContent = v[1];
 })();

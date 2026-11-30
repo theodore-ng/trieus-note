@@ -1,13 +1,13 @@
-r"""Kiểm tra rounds/pad.js khớp 100% với bản Python chuẩn (classification.py).
+r"""Check that rounds/pad.js matches the reference Python (classification.py) 100%.
 
-Cách dùng (Git Bash, từ gốc dự án):
-  .venv/Scripts/python webapp/scripts/pad/parity.py <thư mục tạm>
-  (cd <thư mục tạm> && python -m http.server 8772 &)
+Usage (Git Bash, from the project root):
+  .venv/Scripts/python webapp/scripts/pad/parity.py <temp dir>
+  (cd <temp dir> && python -m http.server 8772 &)
   "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --disable-gpu --virtual-time-budget=20000 \
     --dump-dom http://localhost:8772/parity.html | grep -o 'data-result="[^"]*'
-(Obscura không chạy được vì trang dùng XHR đồng bộ.)
-Kết quả "OK <số ca>" là khớp; nếu không, in các ca lệch đầu tiên.
-Sinh lưới đầu vào quanh mọi ngưỡng (kể cả số .5 để thử cách làm tròn), chạy Python, ghi cases.json; parity.html chạy JS rồi so từng trường.
+(Obscura cannot run it because the page uses synchronous XHR.)
+"OK <case count>" means it matches; otherwise the first mismatching cases are printed.
+Generates an input grid around every threshold (including .5 values to test rounding), runs Python, writes cases.json; parity.html runs the JS and compares every field.
 """
 import itertools, json, os, shutil, sys
 from dataclasses import asdict
@@ -55,7 +55,7 @@ for w, i, fi in itertools.product(range(4), range(4), range(4)):
     r = C.classify_wifi(C.WiFiScores(w=w, i=i, fi=fi))
     cases.append(["wifi", dict(w=w, i=i, fi=fi), dict(scores=asdict(r.scores), clinical_stage=r.clinical_stage,
                   amp_risk_description=r.amp_risk_description, revasc_benefit_description=r.revasc_benefit_description, notes=r.notes)])
-    # mô tả W/I/fI dùng trong giao diện
+    # W/I/fI descriptions used in the UI
     cases.append(["desc", dict(w=w, i=i, fi=fi), [C._W_DESCRIPTIONS[w], C._I_DESCRIPTIONS[i], C._FI_DESCRIPTIONS[fi]]])
 
 json.dump(cases, open(os.path.join(out, "cases.json"), "w", encoding="utf-8"), ensure_ascii=False)

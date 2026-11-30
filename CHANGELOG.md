@@ -2,6 +2,15 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.10.0 – 30/11/2026
+
+- **Tab Records chỉ chứa bệnh nhân đã xuất viện hoặc đã lưu trữ**, mới nhất ở trên:
+  - bộ lọc **All / Discharged / Archived** (kèm số lượng) và ô **tìm theo tên hoặc thẻ** (gõ không dấu cũng được);
+  - ca đã xuất viện mà vẫn nằm giường có viền xanh bên trái.
+- Ca **chưa có giường** và hai nút "+ Case without a bed", "Sample case" chuyển sang cuối màn **Ward**.
+- **Khung chạm giữ bệnh nhân** có thêm **Discharge** và **Archive (free the bed)**: lưu trữ thì giường trống ngay, bệnh nhân sang Records. Vẫn có Delete patient.
+- Nút quay lại ở trang ca: về giường nếu đang nằm giường, về Records nếu đã xuất viện / lưu trữ, về Ward nếu chưa có giường.
+
 ## 3.9.3 – 30/11/2026
 
 - **Sửa lỗi Dx (chẩn đoán) vẫn hiện tiếng Việt ở tab OR:** mẫu JSON gửi Groq thiếu khai báo trường `dx_en` là bắt buộc, nên Groq ở chế độ strict từ chối và app lặng lẽ dùng bản tiếng Việt.

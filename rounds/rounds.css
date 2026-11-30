@@ -320,3 +320,13 @@ details.room > .cases { padding: 0 10px 10px; }
 .orvi p { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 6px; }
 .orvi i { font-style: normal; font-size: 11px; font-weight: 700; }
 .orroom li:has(.orvi) { cursor: pointer; }
+
+/* Records: filter chips + search */
+.recbar { display: grid; gap: 8px; }
+.chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: #ece4d3; border-radius: 10px; padding: 3px; }
+.chips button { background: transparent; color: var(--muted); border: 0; border-radius: 8px; height: 36px; padding: 0; font-size: 14.5px; }
+.chips button small { font-size: 12px; opacity: .8; }
+.chips button[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 0 var(--line); }
+#recq { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.case.dcnow { border-left: 3px solid #9cc39a; }
+.qe-more { margin-top: -2px; }

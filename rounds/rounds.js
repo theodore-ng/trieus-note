@@ -943,8 +943,9 @@ function renderWard() {
         <div class="rrows${rs.length > 1 ? ' two' : ''}">${rs.map((x, i) => `<div class="brow">${rs.length > 1 ? `<span class="rlab">Row ${i + 1}</span>` : ''}<div class="beds">${row(x)}</div></div>`).join('')}</div></details>`;
     }).join('') : '<div class="notice"><b>Set up your ward:</b> tap <b>+ Set up rooms</b> and say or type the layout, e.g. “Phòng 201 đến 205, mỗi phòng 6 giường chia 2 dãy”. Then tap a bed and speak, e.g. “Giường này có bệnh nhân mới, tên …, 68 tuổi”.</div>'}
     <button class="ghost" type="button" id="editrooms">${rooms.length ? 'Edit ward layout' : '+ Set up rooms'}</button>
-    ${S.ward.rooms.length ? '<p class="small muted" style="margin:0">Tip: touch and hold a patient to edit the name, age and sex.</p>' : ''}
-    ${loose.length ? `<p class="small muted" style="margin:0">${loose.length} active case${loose.length > 1 ? 's' : ''} without a bed — see <a href="#records">Records</a>.</p>` : ''}`;
+    ${S.ward.rooms.length ? '<p class="small muted" style="margin:0">Tip: touch and hold a patient to edit, archive or delete.</p>' : ''}
+    ${loose.length ? `<details class="room" open><summary><span><b>Without a bed</b> <small class="muted">active cases</small></span><span class="occ">${loose.length}</span></summary><div class="cases">${loose.sort((a, b) => b.updated - a.updated).map(caseBtn).join('')}</div></details>` : ''}
+    <div class="row"><button class="ghost grow" type="button" id="new">+ Case without a bed</button><button class="ghost grow" type="button" id="demo">Sample case</button></div>`;
   $app.querySelectorAll('details.room[data-r]').forEach(d => d.addEventListener('toggle', () => { openRooms[d.dataset.r] = d.open; try { localStorage.setItem(OPEN_KEY, JSON.stringify(openRooms)); } catch {} }));
   wireTabs();
   $app.querySelectorAll('.bed').forEach(b => {
@@ -958,6 +959,9 @@ function renderWard() {
     b.addEventListener('contextmenu', e => { e.preventDefault(); cancel(); b.dataset.held = 1; quickEdit(c); });
   });
   document.getElementById('editrooms').onclick = () => go('layout');
+  $app.querySelectorAll('.case').forEach(b => (b.onclick = () => go('case/' + b.dataset.id)));
+  document.getElementById('new').onclick = () => { const c = newCase(null); save(); go('case/' + c.id + '/record'); };
+  document.getElementById('demo').onclick = () => { let c = S.cases.find(x => x.demo); if (!c) { c = demoCase(); S.cases.push(c); save(); } go('case/' + c.id + '/review'); };
 }
 /** Touch-and-hold a patient line on the Ward: edit name, age and sex in place (names are typed here, never dictated). */
 function quickEdit(c) {
@@ -970,12 +974,15 @@ function quickEdit(c) {
     <div class="frow"><label class="lbl">Age<input name="tuoi" type="number" inputmode="numeric" min="0" max="120" value="${esc(pt.tuoi)}"></label>
       <label class="lbl">Sex<select name="gioi">${[['', '—'], ['nam', 'Male'], ['nu', 'Female']].map(([v, l]) => `<option value="${v}"${pt.gioi === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <div class="row"><button type="submit" class="grow">Save</button><button type="button" class="ghost" id="qeopen">Open bed</button><button type="button" class="ghost" id="qex">Cancel</button></div>
+    <div class="row qe-more">${c.discharge ? '' : '<button type="button" class="ghost grow" id="qedc">Discharge</button>'}<button type="button" class="ghost grow" id="qearch">Archive (free the bed)</button></div>
     <button type="button" class="danger" id="qedel">Delete patient</button>
   </form>`;
   document.body.append(box);
   const f = box.querySelector('form'), close = () => box.remove();
   box.onclick = e => { if (e.target === box) close(); };
   box.querySelector('#qex').onclick = close;
+  box.querySelector('#qedc')?.addEventListener('click', () => { c.discharge = { at: Date.now(), note: '' }; touch(c); close(); toast('Marked as discharged'); route(); });
+  box.querySelector('#qearch').onclick = () => { archiveCase(c); close(); toast(`${caseName(c)} archived — see Records`); route(); };
   box.querySelector('#qedel').onclick = () => {
     if (!confirm(`Permanently delete ${caseName(c)} and the whole record${c._s ? ' (also on Supabase)' : ''}? This cannot be undone.`)) return;
     forget(c.id); close(); toast('Patient deleted'); route();
@@ -990,18 +997,38 @@ function quickEdit(c) {
   setTimeout(() => f.ten.focus(), 50);
 }
 // Records tab: cases without a bed, archive, sample case
+// Records tab: patients who were discharged (still in a bed or not) or archived; filter + search
+const REC = { f: 'all', q: '' };
+const recDate = c => c.archived || c.discharge?.at || c.updated;
+const fold = x => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+function recList() {
+  const all = S.cases.filter(c => c.archived || c.discharge);
+  const n = { all: all.length, dc: all.filter(c => c.discharge && !c.archived).length, arch: all.filter(c => c.archived).length };
+  const q = fold(REC.q.trim());
+  const list = all.filter(c => REC.f === 'all' || (REC.f === 'dc' ? c.discharge && !c.archived : c.archived))
+    .filter(c => !q || fold([caseName(c), caseSub(c), ...caseTags(c).map(t => t[1])].join(' ')).includes(q))
+    .sort((a, b) => recDate(b) - recDate(a));
+  return { n, list };
+}
 function renderRecords() {
-  const loose = S.cases.filter(c => isActive(c) && !c.loc).sort((a, b) => b.updated - a.updated);
-  const arch = S.cases.filter(c => c.archived).sort((a, b) => b.archived - a.archived);
+  const { n } = recList();
   $app.innerHTML = `${appTabs('records')}
-    <details class="room" open><summary><span><b>Without a bed</b></span><span class="occ">${loose.length}</span></summary><div class="cases">${loose.map(caseBtn).join('') || '<p class="empty">None.</p>'}</div></details>
-    <details class="room" open><summary><span><b>Archive</b> <small class="muted">discharged / replaced patients</small></span><span class="occ">${arch.length}</span></summary><div class="cases">${arch.map(caseBtn).join('') || '<p class="empty">Empty.</p>'}</div></details>
-    <div class="row"><button class="ghost grow" type="button" id="new">+ Case without a bed</button><button class="ghost grow" type="button" id="demo">Sample case</button></div>
-    <p class="muted small">${syncLine()}${C.keepDays > 0 ? `; archived and bed-less cases are deleted after ${C.keepDays} days without edits` : ''}.</p>`;
+    <div class="recbar">
+      <div class="chips" role="tablist">${[['all', 'All'], ['dc', 'Discharged'], ['arch', 'Archived']].map(([k, l]) => `<button type="button" role="tab" data-f="${k}" aria-selected="${REC.f === k}">${l} <small>${n[k]}</small></button>`).join('')}</div>
+      <input id="recq" type="search" placeholder="Search name or tag" value="${esc(REC.q)}" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="cases" id="reclist"></div>
+    <p class="muted small">Discharged patients still in a bed stay on the Ward until archived (touch and hold → Archive). ${syncLine()}${C.keepDays > 0 ? `; archived cases are deleted after ${C.keepDays} days without edits` : ''}.</p>`;
   wireTabs();
-  $app.querySelectorAll('.case').forEach(b => (b.onclick = () => go('case/' + b.dataset.id)));
-  document.getElementById('new').onclick = () => { const c = newCase(null); save(); go('case/' + c.id + '/record'); };
-  document.getElementById('demo').onclick = () => { let c = S.cases.find(x => x.demo); if (!c) { c = demoCase(); S.cases.push(c); save(); } go('case/' + c.id + '/review'); };
+  const draw = () => {
+    const { list } = recList();
+    const box = document.getElementById('reclist');
+    box.innerHTML = list.map(c => caseBtn(c).replace('<button class="case"', `<button class="case${c.archived ? '' : ' dcnow'}"`)).join('') || `<p class="empty">${REC.q ? 'No match.' : 'Nothing here yet.'}</p>`;
+    box.querySelectorAll('.case').forEach(b => (b.onclick = () => go('case/' + b.dataset.id)));
+  };
+  $app.querySelectorAll('.chips [data-f]').forEach(b => (b.onclick = () => { REC.f = b.dataset.f; $app.querySelectorAll('.chips [data-f]').forEach(x => x.setAttribute('aria-selected', x === b)); draw(); }));
+  document.getElementById('recq').oninput = e => { REC.q = e.target.value; draw(); };
+  draw();
 }
 
 // --- ward layout: edit by hand or by a spoken/typed sentence (the AI returns the whole new layout into the table; check, then Save) ---
@@ -1234,12 +1261,12 @@ function renderBed(rid, b) {
 function renderCase(c, tab) {
   $app.innerHTML = `
     <div class="casehead">
-      <div class="row"><button class="back" type="button" id="back">${c.loc ? '‹ Bed' : '‹ Records'}</button><button class="back delcase" type="button" id="delcase">Delete case</button></div>
+      <div class="row"><button class="back" type="button" id="back">${c.loc ? '‹ Bed' : c.archived || c.discharge ? '‹ Records' : '‹ Ward'}</button><button class="back delcase" type="button" id="delcase">Delete case</button></div>
       ${patientForm(c)}
       <div class="tabs" role="tablist">${[['record', 'Record'], ['review', 'Review'], ['heparin', 'Heparin'], ['export', 'Export']].map(([k, l]) => `<button type="button" role="tab" data-t="${k}" aria-selected="${k === tab}">${l}</button>`).join('')}</div>
     </div>
     <div id="pane" style="display:grid;gap:12px"></div>`;
-  document.getElementById('back').onclick = () => go(c.loc ? `bed/${c.loc.room}/${c.loc.bed}` : 'records');
+  document.getElementById('back').onclick = () => go(c.loc ? `bed/${c.loc.room}/${c.loc.bed}` : c.archived || c.discharge ? 'records' : '');
   document.getElementById('delcase').onclick = () => { if (confirm(`Permanently delete "${caseName(c)}"${c._s ? ' (also on Supabase)' : ''}?`)) { forget(c.id); go(''); } };
   wirePatientForm(c, $app.querySelector('.casehead'));
   $app.querySelectorAll('.tabs [data-t]').forEach(b => (b.onclick = () => go(`case/${c.id}/${b.dataset.t}`)));

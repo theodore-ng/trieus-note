@@ -313,6 +313,8 @@ function route() {
   document.querySelector('.dock')?.remove();
   const h = location.hash.slice(1);
   if (h === 'cai-dat') return renderSettings();
+  if (h === 'ho-so') return renderRecords();
+  if (h === 'mo') return renderOR();
   if (h === 'phong') return renderRooms();
   const g = h.match(/^g\/([^/]+)\/(\d+)$/);
   if (g && roomById(g[1])) return renderBed(g[1], +g[2]);
@@ -322,6 +324,22 @@ function route() {
 }
 window.addEventListener('hashchange', route);
 const go = h => { if (location.hash === '#' + h) route(); else location.hash = h; };
+// tab chính của app (chỉ ở các trang gốc; trang giường / ca / sơ đồ phòng có nút quay lại)
+const APP_TABS = [['', 'Ward'], ['mo', 'OR'], ['ho-so', 'Records'], ['cai-dat', 'Settings']];
+const appTabs = cur => `<div class="tabs apptabs" role="tablist">${APP_TABS.map(([h, l]) => `<button type="button" role="tab" data-h="${h}" aria-selected="${h === cur}">${l}</button>`).join('')}</div>`;
+const wireTabs = () => $app.querySelectorAll('.apptabs [data-h]').forEach(b => (b.onclick = () => go(b.dataset.h)));
+// nút 🎤 dùng chung: bấm để nói, bấm lại để dừng; chữ nối vào ô $t
+function wireMic($mic, $t) {
+  if (!$mic) return;
+  $mic.onclick = async () => {
+    if (Dict.active) { const add = Dict.stop(); $mic.classList.remove('on'); $mic.textContent = '🎤 Speak'; if (add) $t.value = ($t.value.trim() ? $t.value.trim() + ' ' : '') + add; return; }
+    const base = $t.value.trim();
+    const ok = await Dict.start((fin, interim, failed) => { $t.value = (base ? base + ' ' : '') + fin + (interim ? ' ' + interim : ''); if (failed) { $mic.classList.remove('on'); $mic.textContent = '🎤 Speak'; } });
+    if (ok) { $mic.classList.add('on'); $mic.textContent = '■ Stop'; }
+  };
+}
+const micText = $t => { if (Dict.active) { const add = Dict.stop(); document.querySelectorAll('.on').forEach(x => { x.classList.remove('on'); x.textContent = '🎤 Speak'; }); if (add) $t.value = ($t.value.trim() ? $t.value.trim() + ' ' : '') + add; } return $t.value.trim(); };
+function busyBox(msg) { const b = document.createElement('div'); b.className = 'busy'; b.innerHTML = `<div><div class="spin"></div><p>${msg}</p></div>`; document.body.append(b); return b; }
 
 // Ca mẫu (bệnh nhân giả, đã sắp xếp sẵn) để xem giao diện — không gọi API
 function demoCase() {
@@ -565,9 +583,16 @@ function googleSignIn(done) {
   Gtok.cb = done;
   Gtok.client.requestAccessToken({ prompt: '' });
 }
+const Or = { st: '' }; // '' | run | ok | err
 function orButton() {
-  const out = document.getElementById('orres');
-  googleSignIn(err => (err ? (out.innerHTML = `<p class="flag">${esc(err)}</p>`) : orRun(out)));
+  if (Or.st === 'run') return;
+  googleSignIn(err => (err ? orShow(`<p class="flag">${esc(err)}</p>`) : orRun()));
+}
+function orShow(html) {
+  let p = document.getElementById('orpop');
+  if (!p) { p = document.createElement('div'); p.id = 'orpop'; p.className = 'orpop card'; p.setAttribute('role', 'status'); document.body.append(p); }
+  p.innerHTML = `<div class="orpop-h"><b>OR schedule → Calendar</b><button type="button" class="linkbtn" aria-label="Close">✕</button></div>${html}`;
+  p.querySelector('.orpop-h button').onclick = () => p.remove();
 }
 
 // ---------- trạng thái tài khoản (biểu tượng ở header) ----------
@@ -589,8 +614,11 @@ const Cred = {
     const el = document.getElementById('creds'); if (!el) return;
     const ic = (k, label, st, tip) => `<button type="button" class="cred ${st}" data-k="${k}" title="${esc(tip)}" aria-label="${esc(label + ': ' + tip)}"><i>${{ ok: '✓', bad: '✗', checking: '…' }[st] || '!'}</i>${label}</button>`;
     const g = this.google();
+    const orTip = Or.st === 'run' ? 'Updating…' : 'Update OR schedule → Calendar' + (C.orLast ? ` (last ${fmtTime(C.orLast)})` : '');
     el.innerHTML = ic('claude', 'Claude', this.claude, { ok: 'API key works', missing: 'No API key', checking: 'Checking key…', bad: this.claudeMsg }[this.claude])
-      + ic('google', 'Google', g === 'idle' ? 'warn' : g, { ok: 'Signed in', missing: 'Not set up', idle: 'Not signed in — tap to sign in' }[g]);
+      + ic('google', 'Google', g === 'idle' ? 'warn' : g, { ok: 'Signed in', missing: 'Not set up', idle: 'Not signed in — tap to sign in' }[g])
+      + `<button type="button" class="cred sync ${Or.st}" data-k="or" title="${esc(orTip)}" aria-label="${esc(orTip)}"><i>⟳</i></button>`;
+    el.querySelector('[data-k="or"]').onclick = orButton;
     el.querySelector('[data-k="claude"]').onclick = () => go('cai-dat');
     el.querySelector('[data-k="google"]').onclick = () => (gOk() ? toast('Google: signed in') : googleSignIn(err => { if (err) toast(err); else { toast('Google: signed in'); this.paint(); } }));
     const b = document.getElementById('credmsg'); if (b) b.outerHTML = this.banner();
@@ -605,22 +633,73 @@ const Cred = {
     return `<div id="credmsg">${m.length ? `<div class="notice small">${m.join('<br>')}</div>` : ''}</div>`;
   },
 };
-async function orRun(out) {
-  const btn = document.getElementById('orsync'); if (btn) btn.disabled = true;
-  out.innerHTML = '<p class="small muted">Checking Gmail for schedule emails…</p>';
+async function orRun() {
+  Or.st = 'run'; Cred.paint();
+  orShow('<p class="small muted">Checking Gmail for schedule emails…</p>');
   try {
     await loadScript(XLSX_URL);
-    const readXlsx = u8 => { const wb = XLSX.read(u8, { type: 'array' }); return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: false, blankrows: true }); };
     const res = await ORS.run({ token: Gtok.token, calendarId: C.gCalendarId || 'primary', days: C.orDays || 2, readXlsx });
     C.orLast = Date.now(); saveCfg();
+    res.forEach(r => r.date && r.ops && orStore(r.date, r.ops));
+    if (location.hash === '#mo') renderOR();
     const d = x => (x ? x.split('-').reverse().join('/') : '—');
     const MSG = { created: '✓ Added to Calendar', exists: 'Already in Calendar', nocases: 'No Pt tim cases', noxlsx: 'No .xlsx attachment', nodate: 'No date in the email subject', error: '✗ Error (will retry next time)' };
-    out.innerHTML = res.length ? `<ul class="orlist">${res.map(r => `<li class="${r.status}"><b>${d(r.date)}</b> · ${MSG[r.status] || r.status}${r.title ? `<br><small>${esc(r.title)}</small>` : ''}${r.error ? `<br><small>${esc(r.error)}</small>` : ''}</li>`).join('')}</ul>`
-      : `<p class="small muted">No new schedule emails in the last ${C.orDays || 2} days.</p>`;
+    Or.st = res.some(r => r.status === 'error') ? 'err' : 'ok';
+    orShow(res.length ? `<ul class="orlist">${res.map(r => `<li class="${r.status}"><b>${d(r.date)}</b> · ${MSG[r.status] || r.status}${r.title ? `<br><small>${esc(r.title)}</small>` : ''}${r.error ? `<br><small>${esc(r.error)}</small>` : ''}</li>`).join('')}</ul>`
+      : `<p class="small muted">No new schedule emails in the last ${C.orDays || 2} days.</p>`);
   } catch (e) {
-    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('ttba_gtok'); } catch {} Cred.paint(); out.innerHTML = '<p class="flag">Google sign-in expired. Tap the button again.</p>'; }
-    else out.innerHTML = `<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.status === 404 ? 'Calendar not found — check the Calendar ID in Settings.' : e.message)}</p>`;
-  } finally { if (btn) btn.disabled = false; }
+    Or.st = 'err';
+    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('ttba_gtok'); } catch {} orShow('<p class="flag">Google sign-in expired. Tap ⟳ again.</p>'); }
+    else orShow(`<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.status === 404 ? 'Calendar not found — check the Calendar ID in Settings.' : e.message)}</p>`);
+  } finally { if (Or.st === 'run') Or.st = ''; Cred.paint(); }
+}
+
+// ---------- tab OR: lịch mổ hôm nay / ngày mai (chỉ khoa Pt tim, không tên bệnh nhân; lưu trên máy 7 ngày) ----------
+const readXlsx = u8 => { const wb = XLSX.read(u8, { type: 'array' }); return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: false, blankrows: true }); };
+const OR_KEY = 'trieusnote_ttba_or';
+let orCache = {}; try { orCache = JSON.parse(localStorage.getItem(OR_KEY)) || {}; } catch {}
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function orStore(date, ops) {
+  orCache[date] = { ops, at: Date.now() };
+  const keep = ymd(new Date(Date.now() - 7 * 864e5)); Object.keys(orCache).forEach(k => k < keep && delete orCache[k]);
+  try { localStorage.setItem(OR_KEY, JSON.stringify(orCache)); } catch {}
+}
+let orDay = 0; // 0 = hôm nay, 1 = ngày mai
+function orDayHtml(hit) {
+  if (!hit.ops.length) return '<p class="empty">No Pt tim cases on this day.</p>';
+  const by = new Map();
+  hit.ops.forEach(op => (by.get(op.room) || by.set(op.room, []).get(op.room)).push(op));
+  const rooms = [...by].sort(([a], [b]) => String(a).localeCompare(String(b), 'vi', { numeric: true }));
+  return `<div class="orday">${rooms.map(([room, l]) => `<div class="card orroom"><b class="orrn">OR ${esc(room || 'n/a')}</b><ol>${l.sort((a, b) => (a.position ?? 99) - (b.position ?? 99)).map(op =>
+    `<li><span class="orpos" title="Order in this OR (all departments)">${op.position ? `${op.position}<small>/${op.count}</small>` : '–'}</span><div><b lang="vi">${esc(op.procedure || '(procedure not specified)')}</b>${op.diagnosis ? `<small lang="vi">${esc(op.diagnosis)}</small>` : ''}<span class="tags"><em class="tag">${esc(ORS.LABELS[ORS.classify(op.diagnosis, op.procedure)] || 'Other')}</em></span></div></li>`).join('')}</ol></div>`).join('')}</div>
+    <p class="small muted" style="margin:0">${hit.ops.length} case${hit.ops.length > 1 ? 's' : ''} · ${rooms.length} OR${rooms.length > 1 ? 's' : ''} · loaded ${fmtTime(hit.at)}</p>`;
+}
+function renderOR() {
+  const d = new Date(); d.setDate(d.getDate() + orDay);
+  const date = ymd(d), hit = orCache[date];
+  $app.innerHTML = `${appTabs('mo')}
+    <div class="tabs daytabs" role="tablist">${['Today', 'Tomorrow'].map((l, i) => `<button type="button" role="tab" data-d="${i}" aria-selected="${i === orDay}">${l}</button>`).join('')}</div>
+    <h2>${esc(d.toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }))}</h2>
+    <div id="orday">${hit ? orDayHtml(hit) : '<p class="empty">Not loaded yet.</p>'}</div>
+    <button type="button" class="ghost" id="orload">${hit ? 'Reload from Gmail' : 'Load from Gmail'}</button>
+    <p class="small muted" style="margin:0">Read from the “lịch mổ” email for this date in your Gmail (Pt tim cases only, no patient names). Kept on this device for 7 days. To add it to Calendar, tap ⟳ at the top.</p>`;
+  wireTabs();
+  $app.querySelectorAll('.daytabs [data-d]').forEach(b => (b.onclick = () => { orDay = +b.dataset.d; renderOR(); }));
+  document.getElementById('orload').onclick = () => googleSignIn(err => (err ? (document.getElementById('orday').innerHTML = `<p class="flag">${esc(err)}</p>`) : orFetch(date)));
+  if (!hit && gOk()) orFetch(date);
+}
+async function orFetch(date) {
+  const box = document.getElementById('orday'); if (!box) return;
+  box.innerHTML = '<p class="small muted">Reading the schedule email…</p>';
+  try {
+    await loadScript(XLSX_URL);
+    const r = window.__TTBA_OR_MOCK__ ? await window.__TTBA_OR_MOCK__(date) : await ORS.fetchDay({ token: Gtok.token, date, readXlsx }); // mock chỉ dùng khi kiểm thử
+    if (!r) { box.innerHTML = '<p class="empty">No schedule email for this date in Gmail yet.</p>'; return; }
+    orStore(date, r.ops); if (location.hash === '#mo') renderOR();
+  } catch (e) {
+    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('ttba_gtok'); } catch {} Cred.paint(); box.innerHTML = '<p class="flag">Google sign-in expired. Tap Load again.</p>'; }
+    else box.innerHTML = `<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.message)}</p>`;
+  }
 }
 
 // ---------- khoa phòng: phòng / giường (S.ward, đồng bộ qua dòng WARD_ID của ttba_cases) ----------
@@ -628,6 +707,9 @@ const roomById = id => S.ward.rooms.find(r => r.id === id);
 const isActive = c => !c.archived;
 const bedCase = (rid, b) => S.cases.find(c => isActive(c) && c.loc?.room === rid && c.loc?.bed === b);
 const saveWard = () => { S.ward.updated = Date.now(); save(); };
+// r.rows = số giường từng dãy (1–2 dãy); giường đánh số liên tục qua các dãy. Phòng cũ chưa có rows = 1 dãy.
+const rowsOf = r => (Array.isArray(r.rows) && r.rows.length ? r.rows : [r.beds]);
+const ROW_MAX = 20;
 const OPEN_KEY = 'trieusnote_ttba_open';
 let openRooms = {}; try { openRooms = JSON.parse(localStorage.getItem(OPEN_KEY)) || {}; } catch {}
 const dmy = t => new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' });
@@ -649,55 +731,108 @@ function bedHtml(r, b) {
 }
 function renderWard() {
   const rooms = S.ward.rooms;
-  const loose = S.cases.filter(c => isActive(c) && !c.loc).sort((a, b) => b.updated - a.updated);
-  const arch = S.cases.filter(c => c.archived).sort((a, b) => b.archived - a.archived);
-  $app.innerHTML = `
+  const loose = S.cases.filter(c => isActive(c) && !c.loc);
+  $app.innerHTML = `${appTabs('')}
     ${Cred.banner()}
     ${rooms.length ? rooms.map(r => {
       const n = Array.from({ length: r.beds }, (_, i) => bedCase(r.id, i + 1)).filter(Boolean).length;
-      return `<details class="room" data-r="${r.id}"${openRooms[r.id] === false ? '' : ' open'}><summary><span><b>Room ${esc(r.no)}</b>${r.name ? ` · ${esc(r.name)}` : ''}</span><span class="occ">${n}/${r.beds}</span></summary>
-        <div class="beds">${Array.from({ length: r.beds }, (_, i) => bedHtml(r, i + 1)).join('')}</div></details>`;
-    }).join('') : '<div class="notice"><b>Set up your ward:</b> add the rooms you look after, their names and how many beds each has. Then tap a bed and speak, e.g. “Giường này có bệnh nhân mới, tên …, 68 tuổi”.</div>'}
-    <button class="ghost" type="button" id="editrooms">${rooms.length ? 'Edit rooms' : '+ Add rooms'}</button>
-    <div class="orbox"><button class="ghost orbtn" type="button" id="orsync">Update OR schedule → Calendar</button><div id="orres">${C.orLast ? `<p class="small muted">Last updated ${fmtTime(C.orLast)}</p>` : ''}</div></div>
-    ${loose.length ? `<details class="room" open><summary><span><b>Without a bed</b></span><span class="occ">${loose.length}</span></summary><div class="cases">${loose.map(caseBtn).join('')}</div></details>` : ''}
-    <details class="room"><summary><span><b>Archive</b> <small class="muted">discharged / replaced patients</small></span><span class="occ">${arch.length}</span></summary><div class="cases">${arch.map(caseBtn).join('') || '<p class="empty">Empty.</p>'}</div></details>
+      const rs = rowsOf(r); let k = 0;
+      const row = n => Array.from({ length: n }, () => bedHtml(r, ++k)).join('');
+      return `<details class="room" data-r="${r.id}"${openRooms[r.id] === false ? '' : ' open'}><summary><span><b>Room ${esc(r.no)}</b></span><span class="occ">${n}/${r.beds}</span></summary>
+        ${rs.length > 1 ? rs.map((x, i) => `<div class="brow"><span class="rlab">Row ${i + 1}</span><div class="beds" style="--n:${Math.min(x, 3)}">${row(x)}</div></div>`).join('') : `<div class="beds">${row(rs[0])}</div>`}</details>`;
+    }).join('') : '<div class="notice"><b>Set up your ward:</b> tap <b>+ Set up rooms</b> and say or type the layout, e.g. “Phòng 201 đến 205, mỗi phòng 6 giường chia 2 dãy”. Then tap a bed and speak, e.g. “Giường này có bệnh nhân mới, tên …, 68 tuổi”.</div>'}
+    <button class="ghost" type="button" id="editrooms">${rooms.length ? 'Edit ward layout' : '+ Set up rooms'}</button>
+    ${loose.length ? `<p class="small muted" style="margin:0">${loose.length} active case${loose.length > 1 ? 's' : ''} without a bed — see <a href="#ho-so">Records</a>.</p>` : ''}`;
+  $app.querySelectorAll('details.room[data-r]').forEach(d => d.addEventListener('toggle', () => { openRooms[d.dataset.r] = d.open; try { localStorage.setItem(OPEN_KEY, JSON.stringify(openRooms)); } catch {} }));
+  wireTabs();
+  $app.querySelectorAll('.bed').forEach(b => (b.onclick = () => go(`g/${b.dataset.r}/${b.dataset.b}`)));
+  document.getElementById('editrooms').onclick = () => go('phong');
+}
+// tab Records: ca chưa có giường, lưu trữ, ca mẫu
+function renderRecords() {
+  const loose = S.cases.filter(c => isActive(c) && !c.loc).sort((a, b) => b.updated - a.updated);
+  const arch = S.cases.filter(c => c.archived).sort((a, b) => b.archived - a.archived);
+  $app.innerHTML = `${appTabs('ho-so')}
+    <details class="room" open><summary><span><b>Without a bed</b></span><span class="occ">${loose.length}</span></summary><div class="cases">${loose.map(caseBtn).join('') || '<p class="empty">None.</p>'}</div></details>
+    <details class="room" open><summary><span><b>Archive</b> <small class="muted">discharged / replaced patients</small></span><span class="occ">${arch.length}</span></summary><div class="cases">${arch.map(caseBtn).join('') || '<p class="empty">Empty.</p>'}</div></details>
     <div class="row"><button class="ghost grow" type="button" id="new">+ Case without a bed</button><button class="ghost grow" type="button" id="demo">Sample case</button></div>
     <p class="muted small">${syncLine()}${C.keepDays > 0 ? `; archived and bed-less cases are deleted after ${C.keepDays} days without edits` : ''}.</p>`;
-  $app.querySelectorAll('details.room[data-r]').forEach(d => d.addEventListener('toggle', () => { openRooms[d.dataset.r] = d.open; try { localStorage.setItem(OPEN_KEY, JSON.stringify(openRooms)); } catch {} }));
-  $app.querySelectorAll('.bed').forEach(b => (b.onclick = () => go(`g/${b.dataset.r}/${b.dataset.b}`)));
+  wireTabs();
   $app.querySelectorAll('.case').forEach(b => (b.onclick = () => go('c/' + b.dataset.id)));
-  document.getElementById('editrooms').onclick = () => go('phong');
   document.getElementById('new').onclick = () => { const c = newCase(null); save(); go('c/' + c.id + '/ghi'); };
   document.getElementById('demo').onclick = () => { let c = S.cases.find(x => x.demo); if (!c) { c = demoCase(); S.cases.push(c); save(); } go('c/' + c.id + '/duyet'); };
-  document.getElementById('orsync').onclick = orButton;
-  orPreload();
 }
 
-// --- sửa danh sách phòng ---
+// --- sơ đồ phòng: sửa tay hoặc nói/gõ bằng ngôn ngữ tự nhiên (Claude trả về toàn bộ sơ đồ mới, điền vào bảng để kiểm tra rồi Save) ---
+const LAYOUT_SCHEMA = { type: 'object', properties: {
+  hieu: { type: 'string' },
+  rooms: { type: 'array', items: { type: 'object', properties: { no: { type: 'string' }, cu: { type: 'string' }, rows: { type: 'array', items: { type: 'integer' } } }, required: ['no', 'cu', 'rows'], additionalProperties: false } },
+}, required: ['hieu', 'rooms'], additionalProperties: false };
+const LAYOUT_SYSTEM = `Bạn giúp bác sĩ sắp xếp sơ đồ các phòng bệnh mình phụ trách. Đầu vào: sơ đồ hiện tại (JSON, đúng thứ tự hiển thị) và một câu lệnh (chữ từ nhận dạng giọng nói tiếng Việt, có thể sai chính tả, thiếu dấu câu).
+Trả về TOÀN BỘ sơ đồ mới sau khi làm theo câu lệnh, theo thứ tự hiển thị mong muốn ("rooms"). Mỗi phòng:
+- no = số phòng (chỉ số/ký hiệu, vd "201", "3A"; không có tên phòng).
+- cu = số phòng trong sơ đồ hiện tại nếu đây là phòng đã có (kể cả khi đổi số: "đổi phòng 203 thành 213" → no "213", cu "203"); phòng mới = "".
+- rows = số giường của từng dãy, 1 hoặc 2 dãy, mỗi dãy 1–${ROW_MAX} giường. Vd [3,3] = 2 dãy mỗi dãy 3 giường; [4] = 1 dãy 4 giường; "6 giường, dãy trái 4 dãy phải 2" = [4,2]. Nói tổng số giường chia 2 dãy mà số lẻ thì dãy đầu nhiều hơn. Không nói số dãy thì 1 dãy.
+Hiểu các cách nói: "phòng 201 đến 205" = 201, 202, 203, 204, 205; "mỗi phòng 6 giường" áp cho các phòng vừa nói; "bỏ/xóa phòng 204"; "thêm phòng 210"; "đưa phòng 205 lên đầu", "xếp theo số tăng dần", "đổi chỗ phòng 201 và 202"; "phòng 203 thêm 1 giường" (thêm vào dãy cuối).
+Phòng không được nhắc tới giữ nguyên số giường, số dãy và thứ tự tương đối. Không bịa phòng. "hieu" = một câu tiếng Việt tóm tắt thay đổi; chỗ nào không rõ thì nói ra ở đó và giữ nguyên phần đó.`;
+async function interpretLayout(rows, text) {
+  const cur = JSON.stringify(rows.filter(r => r.no).map(r => ({ no: r.no, rows: rowsOf(r) })));
+  return (await claudeJSON({ system: LAYOUT_SYSTEM, content: `Sơ đồ hiện tại: ${cur}\nCâu lệnh của bác sĩ:\n${text}`, schema: LAYOUT_SCHEMA, effort: 'low', max_tokens: 4000 })).out;
+}
+const clampRow = x => Math.min(ROW_MAX, Math.max(1, parseInt(x, 10) || 1));
 function renderRooms() {
-  let rows = S.ward.rooms.map(r => ({ ...r }));
+  let rows = S.ward.rooms.map(r => ({ ...r, rows: [...rowsOf(r)] })), hieu = '';
   const draw = () => {
-    $app.innerHTML = `<button class="back" type="button" id="back">‹ Ward</button><h2>Rooms</h2>
-      <div class="card set"><div class="rooms-ed">${rows.map((r, i) => `<div class="room-ed" data-i="${i}">
-        <label class="bn-f">Room no.<input name="no" value="${esc(r.no)}" placeholder="12"></label>
-        <label class="bn-f">Name<input name="name" value="${esc(r.name)}" placeholder="e.g. Men / Post-op"></label>
-        <label class="bn-f">Beds<input name="beds" type="number" inputmode="numeric" min="1" max="40" value="${r.beds}"></label>
+    $app.innerHTML = `<button class="back" type="button" id="back">‹ Ward</button><h2>Ward layout</h2>
+      <div class="card cmd">
+        <b>Say or type the layout</b>
+        <textarea id="laytxt" rows="3" placeholder="“Phòng 201 đến 205, mỗi phòng 6 giường chia 2 dãy” · “Phòng 203 chỉ có 4 giường một dãy” · “Bỏ phòng 204, đưa phòng 205 lên đầu”"></textarea>
+        <div class="row">${SR ? '<button type="button" class="ghost" id="laymic">🎤 Speak</button>' : ''}<button type="button" class="grow" id="laygo">Understand →</button></div>
+        <p class="small muted" style="margin:0">Claude fills in the table below; check it, then tap Save. Rooms have a number only; each room has 1 or 2 rows of beds, numbered on from row 1.</p>
+      </div>
+      ${hieu ? `<div class="notice small"><b>Understood:</b> <span lang="vi">${esc(hieu)}</span></div>` : ''}
+      <div class="card set"><div class="room-hd small muted"><span>Room</span><span>Row 1 beds</span><span>Row 2 beds</span></div><div class="rooms-ed">${rows.map((r, i) => `<div class="room-ed${r.chg ? ' chg' : ''}" data-i="${i}">
+        <input name="no" value="${esc(r.no)}" placeholder="201" aria-label="Room number">
+        <input name="r1" type="number" inputmode="numeric" min="1" max="${ROW_MAX}" value="${r.rows[0] || 1}" aria-label="Beds in row 1">
+        <input name="r2" type="number" inputmode="numeric" min="0" max="${ROW_MAX}" value="${r.rows[1] || ''}" placeholder="—" aria-label="Beds in row 2 (blank = one row)">
+        <button type="button" class="ghost up" aria-label="Move up"${i ? '' : ' disabled'}>↑</button>
         <button type="button" class="ghost del" aria-label="Remove room">✕</button></div>`).join('') || '<p class="muted small">No rooms yet.</p>'}</div>
         <button type="button" class="ghost" id="addroom">+ Add room</button>
         <button type="button" id="saverooms">Save</button>
-        <p class="small muted" style="margin:0">Patients in a removed room or bed move to “Without a bed”; nothing is deleted.</p></div>`;
-    const read = () => $app.querySelectorAll('.room-ed').forEach(el => { const r = rows[+el.dataset.i]; r.no = el.querySelector('[name=no]').value.trim(); r.name = el.querySelector('[name=name]').value.trim(); r.beds = Math.min(40, Math.max(1, parseInt(el.querySelector('[name=beds]').value, 10) || 1)); });
+        <p class="small muted" style="margin:0">Row 2 blank = one row. Patients in a removed room or bed move to “Without a bed” (Records); nothing is deleted.</p></div>`;
+    const read = () => $app.querySelectorAll('.room-ed').forEach(el => {
+      const r = rows[+el.dataset.i], v = n => el.querySelector(`[name=${n}]`).value;
+      r.no = v('no').trim(); r.rows = [clampRow(v('r1')), ...(parseInt(v('r2'), 10) > 0 ? [clampRow(v('r2'))] : [])];
+    });
     document.getElementById('back').onclick = () => go('');
-    document.getElementById('addroom').onclick = () => { read(); rows.push({ id: uid(), no: '', name: '', beds: 4 }); draw(); $app.querySelector('.room-ed:last-child [name=no]')?.focus(); };
+    document.getElementById('addroom').onclick = () => { read(); rows.push({ id: uid(), no: '', rows: [4] }); draw(); $app.querySelector('.room-ed:last-child [name=no]')?.focus(); };
     $app.querySelectorAll('.room-ed .del').forEach(b => (b.onclick = () => { read(); rows.splice(+b.closest('.room-ed').dataset.i, 1); draw(); }));
+    $app.querySelectorAll('.room-ed .up').forEach(b => (b.onclick = () => { read(); const i = +b.closest('.room-ed').dataset.i; [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; draw(); }));
+    const $t = document.getElementById('laytxt');
+    wireMic(document.getElementById('laymic'), $t);
+    document.getElementById('laygo').onclick = async () => {
+      const text = micText($t); if (!text) return toast('Say or type the layout first');
+      read(); const busy = busyBox('Claude is reading the layout…');
+      try {
+        const out = await interpretLayout(rows, text), used = new Set();
+        rows = out.rooms.filter(x => String(x.no).trim()).map(x => {
+          const no = String(x.no).trim(), old = rows.find(r => !used.has(r.id) && r.no && (r.no === (x.cu || '').trim() || r.no === no));
+          const rs = (x.rows || []).slice(0, 2).map(clampRow); const n = { id: old ? old.id : uid(), no, rows: rs.length ? rs : [1] };
+          if (old) used.add(old.id);
+          n.chg = !old || old.no !== no || old.rows.join() !== n.rows.join(); return n;
+        });
+        hieu = out.hieu || ''; draw(); toast('Check the table, then tap Save');
+      } catch (e) { toast(apiError(e)); } finally { busy.remove(); }
+    };
     document.getElementById('saverooms').onclick = () => {
-      read(); rows = rows.filter(r => r.no || r.name);
-      const moved = S.cases.filter(c => isActive(c) && c.loc && !rows.some(r => r.id === c.loc.room && c.loc.bed <= r.beds));
+      read(); rows = rows.filter(r => r.no);
+      const nos = rows.map(r => r.no); if (new Set(nos).size !== nos.length) return toast('Two rooms have the same number');
+      const final = rows.map(r => ({ id: r.id, no: r.no, rows: r.rows, beds: r.rows.reduce((a, b) => a + b, 0) }));
+      const moved = S.cases.filter(c => isActive(c) && c.loc && !final.some(r => r.id === c.loc.room && c.loc.bed <= r.beds));
       if (moved.length && !confirm(`${moved.length} patient(s) will move to “Without a bed”. Continue?`)) return;
       moved.forEach(c => { c.loc = null; touch(c); });
-      S.ward.rooms = rows; S.cases.forEach(c => { if (c.loc) { const r = roomById(c.loc.room); if (r && bnOf(c).phong !== r.no) { c.bn = { ...bnOf(c), phong: r.no }; } } });
-      saveWard(); toast('Rooms saved'); go('');
+      S.ward.rooms = final; S.cases.forEach(c => { if (c.loc) { const r = roomById(c.loc.room); if (r && bnOf(c).phong !== r.no) { c.bn = { ...bnOf(c), phong: r.no }; touch(c); } } });
+      saveWard(); toast('Ward layout saved'); go('');
     };
   };
   draw();
@@ -728,7 +863,7 @@ async function interpret(rid, b, text) {
   const r = roomById(rid), c = bedCase(rid, b), bn = c && bnOf(c);
   const st = c ? `đang có bệnh nhân: ${bn.ten || '(chưa có tên)'}${bn.tuoi ? ', ' + bn.tuoi + ' tuổi' : ''}${bn.gioi ? ', ' + (bn.gioi === 'nu' ? 'nữ' : 'nam') : ''}${c.discharge ? ', đã ghi xuất viện' : ''}` : 'trống';
   const g = glossaryText();
-  const content = `Hôm nay: ${new Date().toLocaleDateString('vi-VN')}. Phòng ${r.no}${r.name ? ' (' + r.name + ')' : ''}, giường ${b}. Trạng thái giường: ${st}.\n${g ? `Từ điển cá nhân (cách đọc = cách viết):\n${g}\n` : ''}Câu lệnh của bác sĩ:\n${text}`;
+  const content = `Hôm nay: ${new Date().toLocaleDateString('vi-VN')}. Phòng ${r.no}, giường ${b}. Trạng thái giường: ${st}.\n${g ? `Từ điển cá nhân (cách đọc = cách viết):\n${g}\n` : ''}Câu lệnh của bác sĩ:\n${text}`;
   return (await claudeJSON({ system: CMD_SYSTEM, content, schema: CMD_SCHEMA, effort: 'low', max_tokens: 4000 })).out;
 }
 function setBn(c, a, rid) {
@@ -777,7 +912,7 @@ function renderBed(rid, b) {
   const draw = () => {
     const cur = bedCase(rid, b), bn = cur && bnOf(cur);
     $app.innerHTML = `<div class="row"><button class="back" type="button" id="back">‹ Ward</button></div>
-      <h2>Room ${esc(r.no)}${r.name ? ` · ${esc(r.name)}` : ''} · Bed ${b}</h2>
+      <h2>Room ${esc(r.no)} · Bed ${b}</h2>
       ${cur ? `<div class="card bedpt">
         <div class="bn-s"><b>${esc(caseName(cur))}</b><small>${esc([bn.tuoi && bn.tuoi + ' y', bn.gioi && (bn.gioi === 'nu' ? 'female' : 'male'), bn.can_nang && bn.can_nang + ' kg'].filter(Boolean).join(' · ')) || '—'}</small></div>
         ${tagsHtml(cur)}
@@ -803,18 +938,11 @@ function renderBed(rid, b) {
       $app.querySelectorAll('[data-dt]').forEach(x => (x.onclick = () => { cur.todos = cur.todos.filter(y => y.id !== x.dataset.dt); touch(cur); draw(); }));
       $app.querySelectorAll('[data-dn]').forEach(x => (x.onclick = () => { cur.notes = cur.notes.filter(y => y.id !== x.dataset.dn); touch(cur); draw(); }));
     } else document.getElementById('manual').onclick = () => { const n = newCase({ room: rid, bed: b }); save(); go('c/' + n.id + '/ghi'); };
-    const $t = document.getElementById('cmdtxt'), $mic = document.getElementById('cmdmic');
-    if ($mic) $mic.onclick = async () => {
-      if (Dict.active) { const add = Dict.stop(); $mic.classList.remove('on'); $mic.textContent = '🎤 Speak'; if (add) $t.value = ($t.value.trim() ? $t.value.trim() + ' ' : '') + add; return; }
-      const base = $t.value.trim();
-      const ok = await Dict.start((fin, interim, failed) => { $t.value = (base ? base + ' ' : '') + fin + (interim ? ' ' + interim : ''); if (failed) { $mic.classList.remove('on'); $mic.textContent = '🎤 Speak'; } });
-      if (ok) { $mic.classList.add('on'); $mic.textContent = '■ Stop'; }
-    };
+    const $t = document.getElementById('cmdtxt');
+    wireMic(document.getElementById('cmdmic'), $t);
     document.getElementById('cmdgo').onclick = async () => {
-      if (Dict.active) { const add = Dict.stop(); if (add) $t.value = ($t.value.trim() ? $t.value.trim() + ' ' : '') + add; }
-      const text = $t.value.trim(); if (!text) return toast('Say or type a command first');
-      const busy = document.createElement('div'); busy.className = 'busy';
-      busy.innerHTML = '<div><div class="spin"></div><p>Claude is reading the command…</p></div>'; document.body.append(busy);
+      const text = micText($t); if (!text) return toast('Say or type a command first');
+      const busy = busyBox('Claude is reading the command…');
       try { pending = await interpret(rid, b, text); pending.text = text; drawPreview(); }
       catch (e) { toast(apiError(e)); } finally { busy.remove(); }
     };
@@ -848,12 +976,12 @@ function renderBed(rid, b) {
 function renderCase(c, tab) {
   $app.innerHTML = `
     <div class="casehead">
-      <div class="row"><button class="back" type="button" id="back">${c.loc ? '‹ Bed' : '‹ Ward'}</button><button class="back delcase" type="button" id="delcase">Delete case</button></div>
+      <div class="row"><button class="back" type="button" id="back">${c.loc ? '‹ Bed' : '‹ Records'}</button><button class="back delcase" type="button" id="delcase">Delete case</button></div>
       ${bnBlock(c)}
       <div class="tabs" role="tablist">${[['ghi', 'Record'], ['duyet', 'Review'], ['hep', 'Heparin'], ['xuat', 'Export']].map(([k, l]) => `<button type="button" role="tab" data-t="${k}" aria-selected="${k === tab}">${l}</button>`).join('')}</div>
     </div>
     <div id="pane" style="display:grid;gap:12px"></div>`;
-  document.getElementById('back').onclick = () => go(c.loc ? `g/${c.loc.room}/${c.loc.bed}` : '');
+  document.getElementById('back').onclick = () => go(c.loc ? `g/${c.loc.room}/${c.loc.bed}` : 'ho-so');
   document.getElementById('delcase').onclick = () => { if (confirm(`Permanently delete "${caseName(c)}"${c._s ? ' (also on Supabase)' : ''}?`)) { forget(c.id); go(''); } };
   wireBn(c, $app.querySelector('.casehead'));
   $app.querySelectorAll('.tabs [data-t]').forEach(b => (b.onclick = () => go(`c/${c.id}/${b.dataset.t}`)));
@@ -1117,9 +1245,7 @@ function paneExport(c, $p) {
 // ---------- cài đặt ----------
 function renderSettings() {
   document.querySelector('.dock')?.remove();
-  $app.innerHTML = `
-    <button class="back" type="button" id="back">‹ Ward</button>
-    <h2>Settings</h2>
+  $app.innerHTML = `${appTabs('cai-dat')}
     <div class="set card">
       <label>Claude API key
         <div class="row"><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" class="grow" value="${esc(C.key)}"><button type="button" id="show" class="ghost">Show</button></div>
@@ -1142,7 +1268,7 @@ function renderSettings() {
     </div>
     <div class="set card">
       <h3 style="margin:0">OR schedule → Google Calendar</h3>
-      <p class="small" style="margin:0">The <b>Update OR schedule</b> button on the case list reads schedule emails (“lịch mổ” with an .xlsx) in your Gmail, keeps the Pt tim cases and adds one all-day event per operating day to Google Calendar — the same format as the old operation-schedule GitHub Action. The spreadsheet is read in this browser only; the event has no patient names.</p>
+      <p class="small" style="margin:0">The <b>⟳</b> button at the top (next to Claude / Google) reads schedule emails (“lịch mổ” with an .xlsx) in your Gmail, keeps the Pt tim cases and adds one all-day event per operating day to Google Calendar — the same format as the old operation-schedule GitHub Action. The spreadsheet is read in this browser only; the event has no patient names.</p>
       <label>Google OAuth Client ID
         <input id="gcid" autocomplete="off" spellcheck="false" placeholder="…apps.googleusercontent.com" value="${esc(C.gClientId)}">
       </label>
@@ -1166,14 +1292,14 @@ function renderSettings() {
       <p class="small" style="margin:0">Speech recognition: ${SR ? 'available (Vietnamese, Safari/Apple).' : 'not available in this browser — use the microphone on the iPhone keyboard.'} The first time you record, the iPhone asks for microphone and speech recognition access: tap Allow.</p>
       <button type="button" id="wipe" class="danger">Delete all cases (${S.cases.length})</button>
     </div>`;
-  document.getElementById('back').onclick = () => go('');
+  wireTabs();
   const $k = document.getElementById('key');
   document.getElementById('show').onclick = e => { $k.type = $k.type === 'password' ? 'text' : 'password'; e.target.textContent = $k.type === 'password' ? 'Show' : 'Hide'; };
   const collect = () => { C.key = $k.value.trim(); C.model = document.getElementById('model').value; C.glossary = document.getElementById('gloss').value; C.keepDays = Math.max(0, parseInt(document.getElementById('keep').value, 10) || 0); saveCfg(); };
   document.getElementById('saveset').onclick = () => { collect(); toast('Settings saved'); Cred.check(); };
   document.getElementById('saveor').onclick = () => {
     C.gClientId = document.getElementById('gcid').value.trim(); C.gCalendarId = document.getElementById('gcal').value.trim() || 'primary';
-    C.orDays = Math.min(30, Math.max(1, parseInt(document.getElementById('ordays').value, 10) || 2)); saveCfg(); Gtok.token = ''; try { sessionStorage.removeItem('ttba_gtok'); } catch {} Cred.paint(); toast('Saved');
+    C.orDays = Math.min(30, Math.max(1, parseInt(document.getElementById('ordays').value, 10) || 2)); saveCfg(); Gtok.token = ''; try { sessionStorage.removeItem('ttba_gtok'); } catch {} Cred.paint(); orPreload(); toast('Saved');
   };
   document.getElementById('test').onclick = async () => {
     collect();
@@ -1190,5 +1316,6 @@ function renderSettings() {
 expired();
 route();
 Cred.check();
+orPreload(); // nạp sẵn Google sign-in để bấm ⟳ mở được cửa sổ đăng nhập ngay (Safari chặn popup mở sau await)
 Sync.init().then(() => { if (Sync.state !== 'off') quietRoute(); });
 })();

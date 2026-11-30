@@ -154,7 +154,7 @@ const ORS = (() => {
         if (ops && ops.length) {
           const ev = await api(token, `${calBase}?singleEvents=true&timeMin=${res.date}T00:00:00%2B07:00&timeMax=${res.date}T23:59:59%2B07:00&fields=items(summary)`);
           const { title, description } = eventText(ops);
-          res.title = title; res.description = description; res.cases = ops.length;
+          res.title = title; res.description = description; res.cases = ops.length; res.ops = ops;
           if ((ev.items || []).some(e => (e.summary || "").startsWith(PREFIX))) res.status = "exists";
           else if (dryRun) res.status = "preview";
           else {
@@ -169,5 +169,25 @@ const ORS = (() => {
     return out;
   }
 
-  return { classify, translate, parseRows, eventText, opDate, run, PREFIX };
+  /** Lịch mổ của MỘT ngày (date = "YYYY-MM-DD") cho tab OR: email mới nhất trong `days` ngày có ngày đó ở tiêu đề,
+      kể cả email đã gắn nhãn. Không gắn nhãn, không ghi Calendar. Trả về {date, ops} hoặc null nếu chưa có email. */
+  async function fetchDay({ token, date, readXlsx, days = 7 }) {
+    const after = Math.floor((Date.now() - days * 864e5) / 1000);
+    const msgs = (await api(token, `${GM}/messages?q=${encodeURIComponent(`${EMAIL_QUERY} after:${after}`)}`)).messages || []; // mới nhất trước
+    for (const { id } of msgs) {
+      const meta = await api(token, `${GM}/messages/${id}?format=metadata&metadataHeaders=Subject`);
+      const subject = (meta.payload?.headers || []).find(h => h.name.toLowerCase() === "subject")?.value || "";
+      if (opDate(subject) !== date) continue;
+      const msg = await api(token, `${GM}/messages/${id}?format=full`);
+      const flat = [], stack = [...(msg.payload?.parts || [])];
+      while (stack.length) { const p = stack.pop(); if (p.parts?.length) stack.push(...p.parts); else flat.push(p); }
+      const part = flat.find(p => (p.filename || "").toLowerCase().endsWith(".xlsx") || (p.mimeType || "").includes("spreadsheet"));
+      if (!part?.body?.attachmentId) continue;
+      const att = await api(token, `${GM}/messages/${id}/attachments/${part.body.attachmentId}`);
+      return { date, ops: parseRows(readXlsx(b64(att.data))) };
+    }
+    return null;
+  }
+
+  return { classify, translate, parseRows, eventText, opDate, run, fetchDay, LABELS, PREFIX };
 })();

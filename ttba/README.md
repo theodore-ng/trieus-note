@@ -10,11 +10,12 @@ Bác sĩ đọc thông tin ca bệnh thành từng đoạn (không cần theo th
 
 ## Quản lý phòng / giường (từ 3.3.0)
 
-- **Edit rooms**: số phòng, tên, số giường (`S.ward.rooms = [{id, no, name, beds}]`, đồng bộ Supabase bằng dòng `__ward` trong `ttba_cases`).
+- **Tab chính (từ 3.4.0)**: Ward `#` · OR `#mo` · Records `#ho-so` (ca chưa có giường, lưu trữ, ca mẫu) · Settings `#cai-dat`; trang giường / ca / sơ đồ phòng không có thanh tab mà có nút quay lại.
+- **Sơ đồ phòng** `#phong` (**Edit ward layout**): phòng chỉ có số (bỏ tên từ 3.4.0), 1–2 dãy giường, giường đánh số liên tục qua các dãy (`S.ward.rooms = [{id, no, rows: [n1, n2?], beds}]`, phòng cũ không có `rows` = 1 dãy; đồng bộ Supabase bằng dòng `__ward` trong `ttba_cases`). Sửa tay (số phòng, số giường dãy 1/2, ↑ đổi thứ tự, ✕) hoặc nói/gõ câu tự nhiên → `interpretLayout()` (Claude, `LAYOUT_SCHEMA`: toàn bộ sơ đồ mới, `cu` = số phòng cũ để giữ id khi đổi số) → điền vào bảng, dòng đổi được tô → bấm Save (bệnh nhân ở giường bị bỏ chuyển sang "Without a bed").
 - Màn chính: mỗi phòng là `details` thu gọn (trạng thái mở nhớ ở `trieusnote_ttba_open`), lưới giường; ca gắn giường bằng `c.loc = {room, bed}`; `c.todos`, `c.notes`, `c.discharge = {at, note}`, `c.archived` (+ `c.lastLoc`); `bn.khac` = bệnh nền khác (thẻ).
 - Trang giường `#g/<room>/<bed>`: lệnh tự nhiên (giọng nói/gõ) → `interpret()` gọi Claude với `CMD_SCHEMA` (admit, replace, discharge, update, clinical, todo, note; effort low) → xem trước, sửa → `applyActions()`. **Lệnh giường gửi cả họ tên cho Claude** (người dùng chọn 30/11/2026); bản tóm tắt (`buildPrompt`) vẫn không gửi họ tên.
 - Ca đang nằm giường không bị tự xóa sau N ngày; chỉ ca đã lưu trữ hoặc không có giường.
-- Biểu tượng Claude / Google ở header (`Cred`): Claude kiểm tra khóa bằng `models.retrieve` (nhớ trong sessionStorage theo khóa + model); Google xanh khi có token còn hạn (sessionStorage `ttba_gtok`).
+- Biểu tượng Claude / Google / ⟳ (lịch mổ → Calendar, từ 3.4.0 thay cho nút lớn) ở header (`Cred`): Claude kiểm tra khóa bằng `models.retrieve` (nhớ trong sessionStorage theo khóa + model); Google xanh khi có token còn hạn (sessionStorage `ttba_gtok`).
 
 ## Cách dùng
 
@@ -41,6 +42,7 @@ Người bệnh (ẩn danh) · Ngày vào viện · Lý do vào viện · Bệnh
 - **Heparin**: `heparin.js` = logic của app Heparin IV Calc. cũ (gộp vào đây từ 3.1.0), chuyển nguyên trạng từ `scripts/heparin/*.ts`; sửa logic phải sửa cả hai và chạy `scripts/heparin/parity.py` (phải OK). Trạng thái theo ca ở `c.hep` (phác đồ, túi pha, tốc độ, aPTT).
 - **Thông tin người bệnh**: `c.bn` = {ten, tuoi, gioi, phong, can_nang, dtd, bmv, creat}; `buildPrompt` gửi kèm mọi trường trừ `ten`. Schema có thêm `benh_nen` để Claude điền sẵn bệnh nền.
 - **OR schedule → Google Calendar** (`orsched.js`, từ 3.2.0): bản chuyển từ repo riêng `operation-schedule` (Python: `schedule_parser.py`, `subspecialty.py`, `calendar_updater.py`, `email_reader.py`), giữ nguyên quy tắc phân nhóm, bảng dịch, định dạng tiêu đề/mô tả, nhãn Gmail `schedule-processed`, kiểm tra trùng theo tiền tố "OR Schedule"; đã so tiêu đề + mô tả với bản Python trên file lịch mổ mẫu (khớp). Đăng nhập bằng Google Identity Services (token 1 giờ, scope `gmail.modify` + `calendar.events`), Client ID loại Web application với origin `https://theodore-ng.github.io`, lưu trong `trieusnote_ttba_cfg` (`gClientId`, `gCalendarId`, `orDays`). Đọc Excel bằng SheetJS 0.18.5 (cdnjs), chỉ các cột STT, PMO, KHOA, CHẨN ĐOÁN, PP PHẨU THUẬT; không lưu file. Sửa quy tắc/bảng dịch: sửa `orsched.js` (repo Python không còn là bản chính khi đã tắt lịch chạy).
+- **Tab OR** (từ 3.4.0): lịch mổ Hôm nay / Ngày mai, `ORS.fetchDay()` tìm email "lịch mổ" mới nhất trong 7 ngày có ngày đó ở tiêu đề (kể cả email đã gắn nhãn; chỉ đọc, không gắn nhãn, không ghi Calendar), nhóm theo phòng mổ, thứ tự trong phòng (tính trên mọi khoa), tên phẫu thuật + chẩn đoán gốc tiếng Việt, thẻ phân nhóm. Không có tên bệnh nhân. Lưu trên máy 7 ngày (`trieusnote_ttba_or`); bấm ⟳ cũng lưu kết quả vào đây. Kiểm thử: `window.__TTBA_OR_MOCK__(date)`.
 - Kiểm thử: `window.__TTBA_MOCK__` thay lời gọi Claude bằng hàm giả (không tốn phí, không gửi dữ liệu).
 
 ## Điểm cần lưu ý

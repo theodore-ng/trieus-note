@@ -221,3 +221,43 @@ details.room > .beds, details.room > .cases { padding: 0 10px 10px; }
 .act-h { display: flex; gap: 8px; align-items: center; font-size: 14.5px; }
 .act-h input { width: 18px; height: 18px; accent-color: var(--accent); }
 .act textarea { min-height: 48px; }
+
+/* 3.4.0: tab chính, nút ⟳ lịch mổ, dãy giường */
+.apptabs { margin-bottom: 2px; }
+.cred.sync { padding: 0 6px; }
+.cred.sync i { background: var(--accent); font-size: 12px; }
+.cred.sync.run i { animation: spin 1s linear infinite; }
+.cred.sync.ok i { background: #3f8a4a; } .cred.sync.ok { border-color: #9cc39a; }
+.cred.sync.err i { background: var(--down); }
+.orpop { position: fixed; z-index: 60; top: calc(env(safe-area-inset-top, 0px) + 60px); right: 8px; width: min(380px, calc(100vw - 16px)); max-height: 60vh; overflow: auto; display: grid; gap: 8px; padding: 12px; box-shadow: 0 6px 24px #0002; }
+.orpop-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.orpop-h .linkbtn { text-decoration: none; font-size: 16px; padding: 0 4px; }
+.orpop p { margin: 0; }
+.brow { padding: 0 10px 10px; display: grid; gap: 4px; }
+.brow .beds { padding: 0; }
+.rlab { font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.room-hd, .room-ed { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 36px 36px; gap: 6px; align-items: center; }
+.room-hd { padding-bottom: 4px; }
+.room-hd span:first-child { padding-left: 2px; }
+.room-ed { padding-bottom: 8px; border-bottom: 1px dashed var(--line); margin-bottom: 8px; }
+.room-ed input { width: 100%; min-width: 0; height: 40px; }
+.room-ed .del, .room-ed .up { height: 40px; padding: 0; }
+.room-ed.chg input { border-color: var(--accent); background: #fbf6e8; }
+
+/* tab OR */
+.apptabs { grid-template-columns: repeat(4, 1fr); }
+.daytabs { grid-template-columns: repeat(2, 1fr); }
+.orday { display: grid; gap: 10px; }
+.orroom { display: grid; gap: 6px; padding: 12px 14px; }
+.orrn { font-size: 15.5px; }
+.orroom ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.orroom li { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 8px; align-items: start; padding-top: 8px; border-top: 1px dashed var(--line); }
+.orroom li:first-child { border-top: 0; padding-top: 0; }
+.orroom li b { font-weight: 600; font-size: 14.5px; display: block; overflow-wrap: anywhere; }
+.orroom li small { display: block; color: var(--muted); font-size: 13px; }
+.orpos { font: 600 18px var(--serif, inherit); color: var(--accent); text-align: center; }
+.orpos small { font-size: 12px; color: var(--muted); }
+.beds { grid-template-columns: repeat(auto-fill, minmax(min(130px, 40%), 1fr)); }
+.brow .beds { grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); gap: 6px; }
+.brow .bed { padding: 8px; font-size: 13px; }
+.brow .bed b { font-size: 14px; }

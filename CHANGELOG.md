@@ -2,6 +2,19 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.4.0 – 30/11/2026
+
+- Case Summary chia thành **4 tab**: **Ward** (sơ đồ phòng/giường) · **OR** (lịch mổ) · **Records** (ca chưa có giường, lưu trữ, ca mẫu) · **Settings**. Trang giường, trang ca và sơ đồ phòng có nút quay lại thay cho thanh tab.
+- **Tab OR**: lịch mổ **hôm nay / ngày mai** đọc từ email "lịch mổ" trong Gmail (khoa Pt tim):
+  - nhóm theo phòng mổ, ghi thứ tự ca trong phòng;
+  - mỗi ca có tên phẫu thuật, chẩn đoán và thẻ phân nhóm; không có tên bệnh nhân;
+  - lưu trên máy 7 ngày.
+- Nút cập nhật lịch mổ vào Google Calendar thành biểu tượng **⟳** cạnh Claude / Google ở đầu trang. Kết quả hiện trong khung nhỏ; biểu tượng xoay khi đang chạy, xanh khi xong, đỏ khi lỗi.
+- **Sơ đồ phòng** (Edit ward layout):
+  - phòng chỉ còn số (bỏ tên); mỗi phòng 1–2 dãy giường, đánh số liên tục; trên màn Ward mỗi dãy hiện thành một hàng giường;
+  - sửa tay (số giường từng dãy, ↑ đổi thứ tự) hoặc **nói/gõ tự nhiên**, vd "Phòng 201 đến 205, mỗi phòng 6 giường chia 2 dãy", "Bỏ phòng 204, đưa 205 lên đầu";
+  - Claude điền vào bảng, dòng thay đổi được tô, kiểm tra rồi bấm Save.
+
 ## 3.3.0 – 30/11/2026
 
 - Case Summary thành **quản lý bệnh nhân theo phòng / giường**:

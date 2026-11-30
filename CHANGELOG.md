@@ -2,6 +2,13 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.10.1 – 30/11/2026
+
+- **Mọi bệnh nhân đều nằm giường:**
+  - bỏ mục "Without a bed" và các nút "+ Case without a bed", "Sample case";
+  - ca không giường còn sót (kể cả ca đồng bộ từ máy khác) tự chuyển vào Archive; ca mẫu (dữ liệu giả) bị xóa.
+- **Sửa sơ đồ phòng mà bỏ giường đang có bệnh nhân thì bị chặn:** app báo lỗi, ghi rõ phòng, giường và tên bệnh nhân, và không lưu. Cần Archive hoặc Discharge bệnh nhân trước, rồi mới bỏ giường.
+
 ## 3.10.0 – 30/11/2026
 
 - **Tab Records chỉ chứa bệnh nhân đã xuất viện hoặc đã lưu trữ**, mới nhất ở trên:

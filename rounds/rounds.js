@@ -418,52 +418,6 @@ const micText = async $t => {
 };
 function busyBox(msg) { const b = document.createElement('div'); b.className = 'busy'; b.innerHTML = `<div><div class="spin"></div><p>${msg}</p></div>`; document.body.append(b); return b; }
 
-// Sample case (fake patient, already organised) to preview the UI — no API call
-function demoCase() {
-  const t = Date.now(), seg = (topic, text, dur, ago) => ({ id: uid(), at: t - ago * 60000, topic, text, dur });
-  return {
-    id: uid(), label: 'Sample case', created: t, updated: t, status: 'review', demo: true,
-    bn: { ten: 'Sample Patient (fake)', tuoi: '68', gioi: 'nam', phong: '12', can_nang: '62', dtd: true, bmv: false, creat: '160' },
-    pad: { side: 'phải', sym: 'tissue', tm: 'below', w: '1', fi: '0', abi: '0.45', tp: '25' },
-    segs: [
-      seg('', 'bệnh nhân nam 68 tuổi phòng 12 khoa phẫu thuật mạch máu vào viện ngày 20 tháng 11 vì đau nhức bàn chân phải và vết loét ngón 1 chân phải', 18, 30),
-      seg('benh_su', 'khoảng 6 tháng nay đau cách hồi bắp chân phải đi khoảng 100 mét phải nghỉ 2 tuần nay đau cả khi nghỉ về đêm loét đầu ngón 1 chân phải không lành', 22, 28),
-      seg('tien_su', 'tăng huyết áp 10 năm đái tháo đường típ 2 8 năm đang dùng metformin 850 mi li gam ngày 2 lần hút thuốc lá 30 gói năm không dị ứng thuốc', 20, 26),
-      seg('kham', 'chân phải lạnh hơn chân trái mạch khoeo phải bắt yếu mạch mu chân và chày sau phải không bắt được loét ngón 1 kích thước 1 x 1 cm đáy nhợt không có mủ', 21, 24),
-      seg('mach_mau', 'a bê i phải 0,45 trái 0,9 siêu âm đốp lơ hẹp tắc động mạch đùi nông phải đoạn giữa dài khoảng 12 cm dòng chảy sau tắc dạng đơn pha', 19, 22),
-      seg('cls', 'glucose 9,8 hba1c 8,2 phần trăm creatinin 160 cholesterol LDL 3,4', 12, 20),
-      seg('dieu_tri', 'đã can thiệp nong bóng đặt stent động mạch đùi nông phải ngày 22 tháng 11 dùng aspirin 81 clopidogrel 75 atorvastatin 40 thay băng vết loét hằng ngày', 23, 10),
-    ],
-    form: {
-      nguoi_benh: 'Nam, 68 tuổi, Khoa Phẫu thuật mạch máu, phòng 12.',
-      ngay_vao_vien: '20/11',
-      ly_do: 'Đau nhức bàn chân phải, loét ngón I chân phải.',
-      benh_su: 'Khoảng 6 tháng nay đau cách hồi bắp chân phải, quãng đường đi bộ khoảng 100 m. 2 tuần nay đau cả khi nghỉ, tăng về đêm; xuất hiện vết loét đầu ngón I chân phải không lành.',
-      tien_su: '- Tăng huyết áp 10 năm.\n- Đái tháo đường típ 2, 8 năm, đang dùng metformin 850 mg × 2 lần/ngày.\n- Hút thuốc lá 30 gói-năm.\n- Không ghi nhận dị ứng thuốc.',
-      kham: 'Chân phải lạnh hơn chân trái. Mạch khoeo phải bắt yếu; mạch mu chân và chày sau phải không bắt được. Loét đầu ngón I chân phải kích thước 1 × 1 cm, đáy nhợt, không có mủ.',
-      mach_mau: '- ABI: phải 0,45; trái 0,90.\n- Siêu âm Doppler: hẹp tắc động mạch đùi nông phải đoạn giữa, dài khoảng 12 cm; dòng chảy sau chỗ tắc dạng đơn pha.\n- Phân độ: Rutherford 5, Fontaine IV.',
-      cls: 'Glucose 9,8 mmol/L; HbA1c 8,2 %; creatinin 160 µmol/L; LDL-cholesterol 3,4 mmol/L.',
-      cd_vao: 'Bệnh động mạch chi dưới mạn tính đe dọa chi (CLTI) chân phải, loét ngón I (ICD-10: I70.23 – gợi ý) / Tăng huyết áp / Đái tháo đường típ 2.',
-      cd_hien_tai: '',
-      dieu_tri: '- Can thiệp nong bóng, đặt stent động mạch đùi nông phải ngày 22/11.\n- Aspirin 81 mg, clopidogrel 75 mg, atorvastatin 40 mg.\n- Thay băng vết loét hằng ngày.',
-      tinh_trang: '',
-      huong_tiep: '',
-    },
-    meta: {
-      can_kiem_tra: [
-        { muc: 'ngay_vao_vien', noi_dung: '20/11', ly_do: 'Không nghe thấy năm vào viện.' },
-        { muc: 'mach_mau', noi_dung: 'Rutherford 5, Fontaine IV', ly_do: 'Phân độ được suy ra từ loét ngón và đau khi nghỉ, bác sĩ không đọc; cần xác nhận.' },
-        { muc: 'cd_vao', noi_dung: 'ICD-10: I70.23', ly_do: 'Mã ICD-10 là gợi ý, cần bác sĩ xác nhận.' },
-        { muc: 'cls', noi_dung: 'creatinin 160 µmol/L', ly_do: 'Không đọc đơn vị; ghi theo đơn vị thường dùng.' },
-      ],
-      chuan_hoa: [
-        { goc: 'a bê i', chuan: 'ABI' }, { goc: 'đốp lơ', chuan: 'Doppler' }, { goc: 'mi li gam', chuan: 'mg' },
-        { goc: 'hba1c', chuan: 'HbA1c' }, { goc: 'ngón 1', chuan: 'ngón I' },
-      ],
-      usage: { in: 3120, out: 1450, usd: 0.0415, model: 'sample case (no API call)' }, at: t, segCount: 7,
-    },
-  };
-}
 
 // ---------- comorbidities in English (tags are English; old Vietnamese values are converted) ----------
 const TERMS_EN = [
@@ -932,7 +886,6 @@ function bedHtml(r, b) {
 }
 function renderWard() {
   const rooms = S.ward.rooms;
-  const loose = S.cases.filter(c => isActive(c) && !c.loc);
   $app.innerHTML = `${appTabs('')}
     ${Cred.banner()}
     ${rooms.length ? rooms.map(r => {
@@ -944,8 +897,7 @@ function renderWard() {
     }).join('') : '<div class="notice"><b>Set up your ward:</b> tap <b>+ Set up rooms</b> and say or type the layout, e.g. “Phòng 201 đến 205, mỗi phòng 6 giường chia 2 dãy”. Then tap a bed and speak, e.g. “Giường này có bệnh nhân mới, tên …, 68 tuổi”.</div>'}
     <button class="ghost" type="button" id="editrooms">${rooms.length ? 'Edit ward layout' : '+ Set up rooms'}</button>
     ${S.ward.rooms.length ? '<p class="small muted" style="margin:0">Tip: touch and hold a patient to edit, archive or delete.</p>' : ''}
-    ${loose.length ? `<details class="room" open><summary><span><b>Without a bed</b> <small class="muted">active cases</small></span><span class="occ">${loose.length}</span></summary><div class="cases">${loose.sort((a, b) => b.updated - a.updated).map(caseBtn).join('')}</div></details>` : ''}
-    <div class="row"><button class="ghost grow" type="button" id="new">+ Case without a bed</button><button class="ghost grow" type="button" id="demo">Sample case</button></div>`;
+`;
   $app.querySelectorAll('details.room[data-r]').forEach(d => d.addEventListener('toggle', () => { openRooms[d.dataset.r] = d.open; try { localStorage.setItem(OPEN_KEY, JSON.stringify(openRooms)); } catch {} }));
   wireTabs();
   $app.querySelectorAll('.bed').forEach(b => {
@@ -959,9 +911,6 @@ function renderWard() {
     b.addEventListener('contextmenu', e => { e.preventDefault(); cancel(); b.dataset.held = 1; quickEdit(c); });
   });
   document.getElementById('editrooms').onclick = () => go('layout');
-  $app.querySelectorAll('.case').forEach(b => (b.onclick = () => go('case/' + b.dataset.id)));
-  document.getElementById('new').onclick = () => { const c = newCase(null); save(); go('case/' + c.id + '/record'); };
-  document.getElementById('demo').onclick = () => { let c = S.cases.find(x => x.demo); if (!c) { c = demoCase(); S.cases.push(c); save(); } go('case/' + c.id + '/review'); };
 }
 /** Touch-and-hold a patient line on the Ward: edit name, age and sex in place (names are typed here, never dictated). */
 function quickEdit(c) {
@@ -1067,7 +1016,7 @@ function renderLayout() {
         <button type="button" class="ghost del" aria-label="Remove room">✕</button></div>`).join('') || '<p class="muted small">No rooms yet.</p>'}</div>
         <button type="button" class="ghost" id="addroom">+ Add room</button>
         <button type="button" id="saverooms">Save</button>
-        <p class="small muted" style="margin:0">Row 2 blank = one row. Patients in a removed room or bed move to “Without a bed” (Records); nothing is deleted.</p></div>`;
+        <p class="small muted" style="margin:0">Row 2 blank = one row. A bed that still has a patient cannot be removed: archive the patient first.</p></div>`;
     const read = () => $app.querySelectorAll('.room-ed').forEach(el => {
       const r = rows[+el.dataset.i], v = n => el.querySelector(`[name=${n}]`).value;
       r.no = v('no').trim(); r.rows = [clampRow(v('r1')), ...(parseInt(v('r2'), 10) > 0 ? [clampRow(v('r2'))] : [])];
@@ -1097,8 +1046,8 @@ function renderLayout() {
       const nos = rows.map(r => r.no); if (new Set(nos).size !== nos.length) return toast('Two rooms have the same number');
       const final = rows.map(r => ({ id: r.id, no: r.no, rows: r.rows, beds: r.rows.reduce((a, b) => a + b, 0) }));
       const moved = S.cases.filter(c => isActive(c) && c.loc && !final.some(r => r.id === c.loc.room && c.loc.bed <= r.beds));
-      if (moved.length && !confirm(`${moved.length} patient(s) will move to “Without a bed”. Continue?`)) return;
-      moved.forEach(c => { c.loc = null; touch(c); });
+      // every patient must stay in a bed: refuse a layout that removes an occupied bed
+      if (moved.length) return alert(`Cannot save: these beds still have a patient —\n${moved.map(c => `Room ${roomById(c.loc.room)?.no || '?'} · Bed ${c.loc.bed}: ${caseName(c)}`).join('\n')}\n\nArchive or discharge them first (touch and hold the patient on the Ward), then remove the bed.`);
       S.ward.rooms = final; S.cases.forEach(c => { if (c.loc) { const r = roomById(c.loc.room); if (r && patientOf(c).phong !== r.no) { c.bn = { ...patientOf(c), phong: r.no }; touch(c); } } });
       saveWard(); toast('Ward layout saved'); go('');
     };
@@ -1617,6 +1566,9 @@ expired();
 route();
 Cred.check();
 orPreload(); // preload Google sign-in (see GIS_URL)
+// 3.10.1: no more sample case or bed-less cases — delete sample cases, archive active cases without a bed
+S.cases.filter(c => c.demo).forEach(c => forget(c.id));
+S.cases.filter(c => isActive(c) && !c.loc).forEach(archiveCase);
 englishTags().then(ch => ch && quietRoute());
-Sync.init().then(() => { if (Sync.state !== 'off') quietRoute(); });
+Sync.init().then(() => { if (Sync.state !== 'off') { S.cases.filter(c => isActive(c) && !c.loc).forEach(archiveCase); quietRoute(); } });
 })();

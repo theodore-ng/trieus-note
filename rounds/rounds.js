@@ -947,11 +947,16 @@ function quickEdit(c) {
     <div class="frow"><label class="lbl">Age<input name="tuoi" type="number" inputmode="numeric" min="0" max="120" value="${esc(pt.tuoi)}"></label>
       <label class="lbl">Sex<select name="gioi">${[['', '—'], ['nam', 'Male'], ['nu', 'Female']].map(([v, l]) => `<option value="${v}"${pt.gioi === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <div class="row"><button type="submit" class="grow">Save</button><button type="button" class="ghost" id="qeopen">Open bed</button><button type="button" class="ghost" id="qex">Cancel</button></div>
+    <button type="button" class="danger" id="qedel">Delete patient</button>
   </form>`;
   document.body.append(box);
   const f = box.querySelector('form'), close = () => box.remove();
   box.onclick = e => { if (e.target === box) close(); };
   box.querySelector('#qex').onclick = close;
+  box.querySelector('#qedel').onclick = () => {
+    if (!confirm(`Permanently delete ${caseName(c)} and the whole record${c._s ? ' (also on Supabase)' : ''}? This cannot be undone.`)) return;
+    forget(c.id); close(); toast('Patient deleted'); route();
+  };
   box.querySelector('#qeopen').onclick = () => { close(); if (c.loc) go(`bed/${c.loc.room}/${c.loc.bed}`); };
   f.onsubmit = e => {
     e.preventDefault();

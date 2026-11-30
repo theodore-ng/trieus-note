@@ -2,6 +2,10 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.9.1 – 30/11/2026
+
+- Khung chạm giữ bệnh nhân (màn Ward) có thêm nút **Delete patient**: hỏi xác nhận rồi xóa hẳn ca bệnh, kể cả trên Supabase nếu đã đồng bộ; giường trở thành giường trống. Dùng khi thử nghiệm.
+
 ## 3.9.0 – 30/11/2026
 
 - **Nhận dạng giọng nói bằng Groq Whisper** (mặc định khi đã có khóa Groq; đổi được ở Settings › Speech recognition):

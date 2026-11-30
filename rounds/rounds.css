@@ -1,10 +1,10 @@
 /* Tóm tắt bệnh án — dùng token màu của style.css; tối ưu iPhone (vùng ngón cái, safe-area) */
-.ttba { --warnbg: #f7efcf; --warnline: #e3cf8a; --flag: #b3661e; --flagbg: #f6e5d3; max-width: 760px; padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px)); }
+.rounds { --warnbg: #f7efcf; --warnline: #e3cf8a; --flag: #b3661e; --flagbg: #f6e5d3; max-width: 760px; padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px)); }
 .setlink { font-size: 14px; font-weight: 600; color: var(--accent); text-decoration: none; padding: 6px 4px; }
-.ttba h2 { margin: 0; font-size: 20px; }
-.ttba textarea { font: inherit; font-size: 16px; color: var(--ink); width: 100%; min-height: 64px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); resize: vertical; line-height: 1.5; }
-.ttba textarea:focus, .ttba input:focus, .ttba select:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
-.ttba input, .ttba select { font-size: 16px; }
+.rounds h2 { margin: 0; font-size: 20px; }
+.rounds textarea { font: inherit; font-size: 16px; color: var(--ink); width: 100%; min-height: 64px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); resize: vertical; line-height: 1.5; }
+.rounds textarea:focus, .rounds input:focus, .rounds select:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
+.rounds input, .rounds select { font-size: 16px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .grow { flex: 1 1 auto; min-width: 0; }
 .notice { background: var(--warnbg); border: 1px solid var(--warnline); border-radius: var(--radius); padding: 10px 12px; font-size: 14px; line-height: 1.5; }

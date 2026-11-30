@@ -1,4 +1,4 @@
-"""Gói trang đã build thành ky-thuat/index.html của Trieu's Note (favicon, màu thanh trình duyệt dùng chung).
+"""Gói trang đã build thành procedures/index.html của Trieu's Note (favicon, màu thanh trình duyệt dùng chung).
 Phiên bản ?v= lấy theo style.css trong index.html gốc của Trieu's Note."""
 import re, sys
 from pathlib import Path

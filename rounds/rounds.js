@@ -312,20 +312,20 @@ function route() {
   if (Dict.active) Dict.stop(true);
   document.querySelector('.dock')?.remove();
   const h = location.hash.slice(1);
-  if (h === 'cai-dat') return renderSettings();
-  if (h === 'ho-so') return renderRecords();
-  if (h === 'mo') return renderOR();
-  if (h === 'phong') return renderRooms();
-  const g = h.match(/^g\/([^/]+)\/(\d+)$/);
+  if (h === 'settings') return renderSettings();
+  if (h === 'records') return renderRecords();
+  if (h === 'or') return renderOR();
+  if (h === 'layout') return renderRooms();
+  const g = h.match(/^bed\/([^/]+)\/(\d+)$/);
   if (g && roomById(g[1])) return renderBed(g[1], +g[2]);
-  const m = h.match(/^c\/([^/]+)(?:\/(ghi|duyet|hep|xuat))?$/);
-  if (m && caseById(m[1])) return renderCase(caseById(m[1]), m[2] || (caseById(m[1]).form ? 'duyet' : 'ghi'));
+  const m = h.match(/^case\/([^/]+)(?:\/(record|review|heparin|export))?$/);
+  if (m && caseById(m[1])) return renderCase(caseById(m[1]), m[2] || (caseById(m[1]).form ? 'review' : 'record'));
   renderWard();
 }
 window.addEventListener('hashchange', route);
 const go = h => { if (location.hash === '#' + h) route(); else location.hash = h; };
 // tab chính của app (chỉ ở các trang gốc; trang giường / ca / sơ đồ phòng có nút quay lại)
-const APP_TABS = [['', 'Ward'], ['mo', 'OR'], ['ho-so', 'Records'], ['cai-dat', 'Settings']];
+const APP_TABS = [['', 'Ward'], ['or', 'OR'], ['records', 'Records'], ['settings', 'Settings']];
 const appTabs = cur => `<div class="tabs apptabs" role="tablist">${APP_TABS.map(([h, l]) => `<button type="button" role="tab" data-h="${h}" aria-selected="${h === cur}">${l}</button>`).join('')}</div>`;
 const wireTabs = () => $app.querySelectorAll('.apptabs [data-h]').forEach(b => (b.onclick = () => go(b.dataset.h)));
 // nút 🎤 dùng chung: bấm để nói, bấm lại để dừng; chữ nối vào ô $t
@@ -555,19 +555,19 @@ function paneHeparin(c, $p) {
   build();
 }
 
-// ---------- OR schedule → Google Calendar (một nút; logic ở orsched.js) ----------
+// ---------- OR schedule → Google Calendar (một nút; logic in orschedule.js) ----------
 // Google Identity Services phải nạp sẵn để lúc bấm nút mở được cửa sổ đăng nhập ngay (Safari chặn popup mở sau await).
 const GIS_URL = 'https://accounts.google.com/gsi/client', XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 const OR_SCOPE = 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events';
 const loadScript = src => new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)?.dataset.ok) return ok(); const el = document.createElement('script'); el.src = src; el.onload = () => { el.dataset.ok = 1; ok(); }; el.onerror = () => no(new Error('Could not load ' + src)); document.head.append(el); });
 // token Google giữ trong sessionStorage (hết hạn sau 1 giờ) để biểu tượng Google vẫn xanh khi tải lại trang
 const Gtok = { token: '', exp: 0, client: null, cid: '' };
-try { Object.assign(Gtok, JSON.parse(sessionStorage.getItem('ttba_gtok')) || {}); } catch {}
+try { Object.assign(Gtok, JSON.parse(sessionStorage.getItem('rounds_gtok')) || {}); } catch {}
 const gOk = () => !!Gtok.token && Date.now() < Gtok.exp;
 function orPreload() { if (C.gClientId && !window.google?.accounts) loadScript(GIS_URL).catch(() => {}); }
 /** Mở cửa sổ đăng nhập Google (phải gọi trong lúc bấm). done(err) — err = chuỗi lỗi hoặc null. */
 function googleSignIn(done) {
-  if (!C.gClientId) { toast('Set up Google in Settings first'); return go('cai-dat'); }
+  if (!C.gClientId) { toast('Set up Google in Settings first'); return go('settings'); }
   if (!window.google?.accounts?.oauth2) { orPreload(); return done('Loading Google sign-in… tap again in a moment.'); }
   if (gOk()) return done(null);
   if (!Gtok.client || Gtok.cid !== C.gClientId) {
@@ -576,7 +576,7 @@ function googleSignIn(done) {
       if (r.error) return Gtok.cb(`Google sign-in failed: ${r.error_description || r.error}`);
       if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...OR_SCOPE.split(' '))) return Gtok.cb('Both Gmail and Calendar access are needed. Tap again and allow both.');
       Gtok.token = r.access_token; Gtok.exp = Date.now() + (r.expires_in - 60) * 1000;
-      try { sessionStorage.setItem('ttba_gtok', JSON.stringify({ token: Gtok.token, exp: Gtok.exp })); } catch {}
+      try { sessionStorage.setItem('rounds_gtok', JSON.stringify({ token: Gtok.token, exp: Gtok.exp })); } catch {}
       Cred.paint(); Gtok.cb(null);
     }, error_callback: e => Gtok.cb(`Google sign-in was closed or blocked (${e.type || 'error'}).`) });
   }
@@ -602,11 +602,11 @@ const Cred = {
   async check() {
     if (!C.key) { this.claude = 'missing'; return this.paint(); }
     const fp = C.key.slice(-8) + C.key.length + C.model;
-    try { if (sessionStorage.getItem('ttba_ck') === fp) { this.claude = 'ok'; return this.paint(); } } catch {}
+    try { if (sessionStorage.getItem('rounds_ck') === fp) { this.claude = 'ok'; return this.paint(); } } catch {}
     this.claude = 'checking'; this.paint();
     try {
       if (!window.__TTBA_MOCK__) { const cl = await claude(); await cl.models.retrieve(C.model); }
-      this.claude = 'ok'; try { sessionStorage.setItem('ttba_ck', fp); } catch {}
+      this.claude = 'ok'; try { sessionStorage.setItem('rounds_ck', fp); } catch {}
     } catch (e) { this.claude = 'bad'; this.claudeMsg = apiError(e); }
     this.paint();
   },
@@ -619,16 +619,16 @@ const Cred = {
     const g = this.google();
     el.innerHTML = ic('claude', 'Claude', this.claude, { ok: 'API key works', missing: 'No API key', checking: 'Checking key…', bad: this.claudeMsg }[this.claude])
       + ic('google', 'Google', g, { ok: 'Signed in', missing: 'Not set up', idle: 'Not signed in — tap to sign in' }[g]);
-    el.querySelector('[data-k="claude"]').onclick = () => go('cai-dat');
+    el.querySelector('[data-k="claude"]').onclick = () => go('settings');
     el.querySelector('[data-k="google"]').onclick = () => (gOk() ? toast('Google: signed in') : googleSignIn(err => { if (err) toast(err); else { toast('Google: signed in'); this.paint(); } }));
     const b = document.getElementById('credmsg'); if (b) b.outerHTML = this.banner();
   },
   banner() {
     const m = [];
-    if (this.claude === 'missing') m.push('<b>Claude:</b> add your API key in <a href="#cai-dat">Settings</a> to use voice commands and summaries.');
-    if (this.claude === 'bad') m.push(`<b>Claude:</b> ${esc(this.claudeMsg)} (<a href="#cai-dat">Settings</a>)`);
+    if (this.claude === 'missing') m.push('<b>Claude:</b> add your API key in <a href="#settings">Settings</a> to use voice commands and summaries.');
+    if (this.claude === 'bad') m.push(`<b>Claude:</b> ${esc(this.claudeMsg)} (<a href="#settings">Settings</a>)`);
     const g = this.google();
-    if (g === 'missing') m.push('<b>Google:</b> set up the Client ID in <a href="#cai-dat">Settings</a> for the OR schedule.');
+    if (g === 'missing') m.push('<b>Google:</b> set up the Client ID in <a href="#settings">Settings</a> for the OR schedule.');
     if (g === 'idle') m.push('<b>Google:</b> not signed in — tap the <b>G</b> icon next to the app name (needed for the OR schedule).');
     return `<div id="credmsg">${m.length ? `<div class="notice small">${m.join('<br>')}</div>` : ''}</div>`;
   },
@@ -641,7 +641,7 @@ async function orRun() {
     const res = await ORS.run({ token: Gtok.token, calendarId: C.gCalendarId || 'primary', days: C.orDays || 2, readXlsx });
     C.orLast = Date.now(); saveCfg();
     res.forEach(r => r.date && r.ops && orStore(r.date, r.ops));
-    if (location.hash === '#mo') renderOR();
+    if (location.hash === '#or') renderOR();
     const d = x => (x ? x.split('-').reverse().join('/') : '—');
     const MSG = { created: '✓ Added to Calendar', exists: 'Already in Calendar', nocases: 'No Pt tim cases', noxlsx: 'No .xlsx attachment', nodate: 'No date in the email subject', error: '✗ Error (will retry next time)' };
     Or.st = res.some(r => r.status === 'error') ? 'err' : 'ok';
@@ -649,7 +649,7 @@ async function orRun() {
       : `<p class="small muted">No new schedule emails in the last ${C.orDays || 2} days.</p>`);
   } catch (e) {
     Or.st = 'err';
-    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('ttba_gtok'); } catch {} orShow('<p class="flag">Google sign-in expired. Tap the button again.</p>'); Cred.paint(); }
+    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} orShow('<p class="flag">Google sign-in expired. Tap the button again.</p>'); Cred.paint(); }
     else orShow(`<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.status === 404 ? 'Calendar not found — check the Calendar ID in Settings.' : e.message)}</p>`);
   } finally { if (Or.st === 'run') Or.st = ''; orBtnState(); }
 }
@@ -677,7 +677,7 @@ function orDayHtml(hit) {
 function renderOR() {
   const d = new Date(); d.setDate(d.getDate() + orDay);
   const date = ymd(d), hit = orCache[date];
-  $app.innerHTML = `${appTabs('mo')}
+  $app.innerHTML = `${appTabs('or')}
     <div class="tabs daytabs" role="tablist">${['Today', 'Tomorrow'].map((l, i) => `<button type="button" role="tab" data-d="${i}" aria-selected="${i === orDay}">${l}</button>`).join('')}</div>
     <h2>${esc(d.toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }))}</h2>
     <div id="orday">${hit ? orDayHtml(hit) : '<p class="empty">Not loaded yet.</p>'}</div>
@@ -701,9 +701,9 @@ async function orFetch(date) {
     await loadScript(XLSX_URL);
     const r = window.__TTBA_OR_MOCK__ ? await window.__TTBA_OR_MOCK__(date) : await ORS.fetchDay({ token: Gtok.token, date, readXlsx }); // mock chỉ dùng khi kiểm thử
     if (!r) { box.innerHTML = '<p class="empty">No schedule email for this date in Gmail yet.</p>'; return; }
-    orStore(date, r.ops); if (location.hash === '#mo') renderOR();
+    orStore(date, r.ops); if (location.hash === '#or') renderOR();
   } catch (e) {
-    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('ttba_gtok'); } catch {} Cred.paint(); box.innerHTML = '<p class="flag">Google sign-in expired. Tap Load again.</p>'; }
+    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); box.innerHTML = '<p class="flag">Google sign-in expired. Tap Load again.</p>'; }
     else box.innerHTML = `<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.message)}</p>`;
   }
 }
@@ -748,25 +748,25 @@ function renderWard() {
         ${rs.length > 1 ? rs.map((x, i) => `<div class="brow"><span class="rlab">Row ${i + 1}</span><div class="beds" style="--n:${Math.min(x, 3)}">${row(x)}</div></div>`).join('') : `<div class="beds">${row(rs[0])}</div>`}</details>`;
     }).join('') : '<div class="notice"><b>Set up your ward:</b> tap <b>+ Set up rooms</b> and say or type the layout, e.g. “Phòng 201 đến 205, mỗi phòng 6 giường chia 2 dãy”. Then tap a bed and speak, e.g. “Giường này có bệnh nhân mới, tên …, 68 tuổi”.</div>'}
     <button class="ghost" type="button" id="editrooms">${rooms.length ? 'Edit ward layout' : '+ Set up rooms'}</button>
-    ${loose.length ? `<p class="small muted" style="margin:0">${loose.length} active case${loose.length > 1 ? 's' : ''} without a bed — see <a href="#ho-so">Records</a>.</p>` : ''}`;
+    ${loose.length ? `<p class="small muted" style="margin:0">${loose.length} active case${loose.length > 1 ? 's' : ''} without a bed — see <a href="#records">Records</a>.</p>` : ''}`;
   $app.querySelectorAll('details.room[data-r]').forEach(d => d.addEventListener('toggle', () => { openRooms[d.dataset.r] = d.open; try { localStorage.setItem(OPEN_KEY, JSON.stringify(openRooms)); } catch {} }));
   wireTabs();
-  $app.querySelectorAll('.bed').forEach(b => (b.onclick = () => go(`g/${b.dataset.r}/${b.dataset.b}`)));
-  document.getElementById('editrooms').onclick = () => go('phong');
+  $app.querySelectorAll('.bed').forEach(b => (b.onclick = () => go(`bed/${b.dataset.r}/${b.dataset.b}`)));
+  document.getElementById('editrooms').onclick = () => go('layout');
 }
 // tab Records: ca chưa có giường, lưu trữ, ca mẫu
 function renderRecords() {
   const loose = S.cases.filter(c => isActive(c) && !c.loc).sort((a, b) => b.updated - a.updated);
   const arch = S.cases.filter(c => c.archived).sort((a, b) => b.archived - a.archived);
-  $app.innerHTML = `${appTabs('ho-so')}
+  $app.innerHTML = `${appTabs('records')}
     <details class="room" open><summary><span><b>Without a bed</b></span><span class="occ">${loose.length}</span></summary><div class="cases">${loose.map(caseBtn).join('') || '<p class="empty">None.</p>'}</div></details>
     <details class="room" open><summary><span><b>Archive</b> <small class="muted">discharged / replaced patients</small></span><span class="occ">${arch.length}</span></summary><div class="cases">${arch.map(caseBtn).join('') || '<p class="empty">Empty.</p>'}</div></details>
     <div class="row"><button class="ghost grow" type="button" id="new">+ Case without a bed</button><button class="ghost grow" type="button" id="demo">Sample case</button></div>
     <p class="muted small">${syncLine()}${C.keepDays > 0 ? `; archived and bed-less cases are deleted after ${C.keepDays} days without edits` : ''}.</p>`;
   wireTabs();
-  $app.querySelectorAll('.case').forEach(b => (b.onclick = () => go('c/' + b.dataset.id)));
-  document.getElementById('new').onclick = () => { const c = newCase(null); save(); go('c/' + c.id + '/ghi'); };
-  document.getElementById('demo').onclick = () => { let c = S.cases.find(x => x.demo); if (!c) { c = demoCase(); S.cases.push(c); save(); } go('c/' + c.id + '/duyet'); };
+  $app.querySelectorAll('.case').forEach(b => (b.onclick = () => go('case/' + b.dataset.id)));
+  document.getElementById('new').onclick = () => { const c = newCase(null); save(); go('case/' + c.id + '/record'); };
+  document.getElementById('demo').onclick = () => { let c = S.cases.find(x => x.demo); if (!c) { c = demoCase(); S.cases.push(c); save(); } go('case/' + c.id + '/review'); };
 }
 
 // --- sơ đồ phòng: sửa tay hoặc nói/gõ bằng ngôn ngữ tự nhiên (Claude trả về toàn bộ sơ đồ mới, điền vào bảng để kiểm tra rồi Save) ---
@@ -936,14 +936,14 @@ function renderBed(rid, b) {
       <div id="cmdprev"></div>`;
     document.getElementById('back').onclick = () => go('');
     if (cur) {
-      document.getElementById('open').onclick = () => go('c/' + cur.id);
+      document.getElementById('open').onclick = () => go('case/' + cur.id);
       document.getElementById('dc')?.addEventListener('click', () => { cur.discharge = { at: Date.now(), note: '' }; touch(cur); draw(); });
       document.getElementById('undc')?.addEventListener('click', () => { delete cur.discharge; touch(cur); draw(); });
       document.getElementById('arch').onclick = () => { if (confirm(`Move ${caseName(cur)} to the archive and free this bed?`)) { archiveCase(cur); draw(); } };
       $app.querySelectorAll('[data-t]').forEach(x => (x.onchange = () => { const t = cur.todos.find(y => y.id === x.dataset.t); t.done = x.checked; touch(cur); draw(); }));
       $app.querySelectorAll('[data-dt]').forEach(x => (x.onclick = () => { cur.todos = cur.todos.filter(y => y.id !== x.dataset.dt); touch(cur); draw(); }));
       $app.querySelectorAll('[data-dn]').forEach(x => (x.onclick = () => { cur.notes = cur.notes.filter(y => y.id !== x.dataset.dn); touch(cur); draw(); }));
-    } else document.getElementById('manual').onclick = () => { const n = newCase({ room: rid, bed: b }); save(); go('c/' + n.id + '/ghi'); };
+    } else document.getElementById('manual').onclick = () => { const n = newCase({ room: rid, bed: b }); save(); go('case/' + n.id + '/record'); };
     const $t = document.getElementById('cmdtxt');
     wireMic(document.getElementById('cmdmic'), $t);
     document.getElementById('cmdgo').onclick = async () => {
@@ -984,15 +984,15 @@ function renderCase(c, tab) {
     <div class="casehead">
       <div class="row"><button class="back" type="button" id="back">${c.loc ? '‹ Bed' : '‹ Records'}</button><button class="back delcase" type="button" id="delcase">Delete case</button></div>
       ${bnBlock(c)}
-      <div class="tabs" role="tablist">${[['ghi', 'Record'], ['duyet', 'Review'], ['hep', 'Heparin'], ['xuat', 'Export']].map(([k, l]) => `<button type="button" role="tab" data-t="${k}" aria-selected="${k === tab}">${l}</button>`).join('')}</div>
+      <div class="tabs" role="tablist">${[['record', 'Record'], ['review', 'Review'], ['heparin', 'Heparin'], ['export', 'Export']].map(([k, l]) => `<button type="button" role="tab" data-t="${k}" aria-selected="${k === tab}">${l}</button>`).join('')}</div>
     </div>
     <div id="pane" style="display:grid;gap:12px"></div>`;
-  document.getElementById('back').onclick = () => go(c.loc ? `g/${c.loc.room}/${c.loc.bed}` : 'ho-so');
+  document.getElementById('back').onclick = () => go(c.loc ? `bed/${c.loc.room}/${c.loc.bed}` : 'records');
   document.getElementById('delcase').onclick = () => { if (confirm(`Permanently delete "${caseName(c)}"${c._s ? ' (also on Supabase)' : ''}?`)) { forget(c.id); go(''); } };
   wireBn(c, $app.querySelector('.casehead'));
-  $app.querySelectorAll('.tabs [data-t]').forEach(b => (b.onclick = () => go(`c/${c.id}/${b.dataset.t}`)));
+  $app.querySelectorAll('.tabs [data-t]').forEach(b => (b.onclick = () => go(`case/${c.id}/${b.dataset.t}`)));
   document.querySelector('.dock')?.remove();
-  ({ ghi: paneRecord, duyet: paneReview, hep: paneHeparin, xuat: paneExport })[tab](c, document.getElementById('pane'));
+  ({ record: paneRecord, review: paneReview, heparin: paneHeparin, export: paneExport })[tab](c, document.getElementById('pane'));
 }
 
 // --- Ghi ---
@@ -1067,7 +1067,7 @@ async function runOrganize(c) {
     if (!b.creat && numv(bx.creatinin_umol_l) > 0) b.creat = String(numv(bx.creatinin_umol_l));
     c.bn = b;
     c.status = 'review'; touch(c);
-    go(`c/${c.id}/duyet`);
+    go(`case/${c.id}/review`);
   } catch (e) {
     toast(apiError(e));
   } finally { busy.remove(); }
@@ -1199,7 +1199,7 @@ function paneReview(c, $p) {
     if (!newSegs && !confirm('Re-organise everything? Claude keeps your edits and only adds to them.')) return;
     runOrganize(c);
   };
-  $p.querySelector('#toexp').onclick = () => go(`c/${c.id}/xuat`);
+  $p.querySelector('#toexp').onclick = () => go(`case/${c.id}/export`);
 }
 
 // --- Xuất ---
@@ -1251,7 +1251,7 @@ function paneExport(c, $p) {
 // ---------- cài đặt ----------
 function renderSettings() {
   document.querySelector('.dock')?.remove();
-  $app.innerHTML = `${appTabs('cai-dat')}
+  $app.innerHTML = `${appTabs('settings')}
     <div class="set card">
       <label>Claude API key
         <div class="row"><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" class="grow" value="${esc(C.key)}"><button type="button" id="show" class="ghost">Show</button></div>
@@ -1305,7 +1305,7 @@ function renderSettings() {
   document.getElementById('saveset').onclick = () => { collect(); toast('Settings saved'); Cred.check(); };
   document.getElementById('saveor').onclick = () => {
     C.gClientId = document.getElementById('gcid').value.trim(); C.gCalendarId = document.getElementById('gcal').value.trim() || 'primary';
-    C.orDays = Math.min(30, Math.max(1, parseInt(document.getElementById('ordays').value, 10) || 2)); saveCfg(); Gtok.token = ''; try { sessionStorage.removeItem('ttba_gtok'); } catch {} Cred.paint(); orPreload(); toast('Saved');
+    C.orDays = Math.min(30, Math.max(1, parseInt(document.getElementById('ordays').value, 10) || 2)); saveCfg(); Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); orPreload(); toast('Saved');
   };
   document.getElementById('test').onclick = async () => {
     collect();

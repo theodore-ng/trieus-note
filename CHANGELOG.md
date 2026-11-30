@@ -2,6 +2,18 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.5.0 – 30/11/2026
+
+Tái cấu trúc mã nguồn sang tên tiếng Anh (đợt 1: cấu trúc thư mục và đường dẫn).
+
+- **Đổi đường dẫn** (không có trang chuyển hướng; lối tắt / bookmark cũ cần tạo lại):
+  - Rounds: `…/ttba/` → **`…/rounds/`**;
+  - Procedure Catalog: `…/ky-thuat/` → **`…/procedures/`**.
+- File: `ttba.js` / `ttba.css` / `orsched.js` → `rounds.js` / `rounds.css` / `orschedule.js`; `scripts/ky_thuat/` → `scripts/procedures/` (`byt2procs.py` → `moh2procs.py`, `byt_map.json` → `moh_map.json`).
+- Route trong Rounds sang tiếng Anh: `#settings`, `#records`, `#or`, `#layout`, `#bed/<phòng>/<giường>`, `#case/<id>/record|review|heparin|export`.
+- Mới: `scripts/procedures/build_all.py` dựng lại Procedure Catalog bằng một lệnh từ tài liệu nguồn ở `sources/procedures/` (cạnh repo, không lên GitHub). Bản dựng lại khớp từng byte với bản cũ.
+- Dữ liệu đã lưu không đổi: localStorage, bảng Supabase `ttba_cases` và các khóa dữ liệu giữ tên cũ, nên không mất ca bệnh, phòng hay cài đặt (cùng tên miền). Riêng đăng nhập Google và kết quả kiểm tra khóa Claude lưu theo phiên trình duyệt, nên sau khi cập nhật cần đăng nhập Google lại một lần.
+
 ## 3.4.1 – 30/11/2026
 
 - Đổi tên app **Case Summary → Rounds** (app giờ chủ yếu để đi buồng: bệnh nhân theo phòng/giường, lịch mổ, tóm tắt bệnh án). Đường dẫn `…/ttba/` giữ nguyên.

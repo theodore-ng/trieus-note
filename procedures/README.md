@@ -2,9 +2,9 @@
 
 <img src="../logo.svg" width="48" alt="">
 
-Mục `ky-thuat/` của [Trieu's Note](../README.md). Giao diện tiếng Việt.
+Mục `procedures/` của [Trieu's Note](../README.md). Giao diện tiếng Việt.
 
-🔗 https://theodore-ng.github.io/trieus-note/ky-thuat/
+🔗 https://theodore-ng.github.io/trieus-note/procedures/
 
 Trang tra cứu phụ lục **danh mục kỹ thuật tương đương** (theo bộ mã QĐ 7603, giá TT39/TT13 – 9.190 kỹ thuật, 28 chương; từ 2.8.0, trước đó là QĐ 4442/4883) kèm **41 quy trình kỹ thuật** Phẫu thuật mạch máu (tài liệu tham khảo chuyên môn của BV Chợ Rẫy, 2023). Dữ liệu nằm sẵn trong trang, không cần đăng nhập, không gửi dữ liệu đi đâu.
 
@@ -42,15 +42,14 @@ Tóm tắt văn bản chỉ để tham khảo nhanh; khi dùng chính thức c�
 
 ## Cập nhật dữ liệu
 
-`index.html` trong thư mục này được **sinh tự động**, không sửa tay. Cần Python có `openpyxl`, `python-docx`; file nguồn Excel/Word không đưa vào repo. Chạy từ thư mục `webapp/`:
+`index.html` trong thư mục này được **sinh tự động**, không sửa tay. Cần Python có `openpyxl`, `python-docx`. Tài liệu nguồn nằm ở `sources/procedures/` cạnh `webapp/` (ngoài repo công khai, không lên GitHub): `catalog/` (Excel danh mục tương đương), `department/` (Word quy trình khoa), `moh/` (PDF quy trình Bộ Y tế), `legacy/` (bản cũ). Chạy từ thư mục `webapp/`:
 
 ```sh
-python scripts/ky_thuat/docx2procs.py "QUY TRINH KT KHOA PTMM.docx" procs.json
-python scripts/ky_thuat/byt2procs.py scripts/ky_thuat/byt_map.json "<thư mục nguồn>/BYT" byt.json
-python scripts/ky_thuat/build.py "Danh muc tuong duong.7603. co QĐ.473_TT13.chot.xlsx" scripts/ky_thuat/template.html page.html procs.json byt.json
-python scripts/ky_thuat/make_index.py page.html ky-thuat/index.html
+python scripts/procedures/build_all.py            # mặc định đọc ../sources/procedures
 ```
 
-`build.py` đọc cột theo **tên tiêu đề** (dòng có ô "Mã tương đương"), bỏ dòng không có mã; thiếu cột thì báo lỗi. Sửa giao diện ở `scripts/ky_thuat/template.html` rồi build lại; `make_index.py` lấy số phiên bản theo `index.html` gốc nên chạy sau khi tăng `?v=`.
+`build_all.py` chạy lần lượt `docx2procs.py` → `moh2procs.py` → `build.py` → `make_index.py` (file trung gian để trong thư mục tạm); lấy file .xlsx / .docx mới nhất trong `catalog/`, `department/`.
 
-**Quy trình Bộ Y tế** (`byt2procs.py`): PDF đặt ở thư mục con `BYT/` của thư mục nguồn (không đưa vào repo); `byt_map.json` khai báo từng tập (tên file, số QĐ, link) và từng quy trình: `cr` = số thứ tự quy trình Chợ Rẫy tương ứng (bản Bộ Y tế thành bản chính), `rel: true` = chỉ là quy trình liên quan, không có `cr` = thêm vào danh sách với nhóm `g`. Thêm bộ mới (vd hướng dẫn Ngoại khoa Tim mạch – Lồng ngực, Điện quang can thiệp QĐ 2776/2025) = thêm tập vào `vols` + các mục vào `items` rồi build lại; PDF phải có lớp chữ (bản scan cần OCR trước). Chữ trích tự động: đoạn văn nối theo dấu câu, bảng biểu có thể lệch dòng.
+`build.py` đọc cột theo **tên tiêu đề** (dòng có ô "Mã tương đương"), bỏ dòng không có mã; thiếu cột thì báo lỗi. Sửa giao diện ở `scripts/procedures/template.html` rồi build lại; `make_index.py` lấy số phiên bản theo `index.html` gốc nên chạy sau khi tăng `?v=`.
+
+**Quy trình Bộ Y tế** (`moh2procs.py`): PDF đặt ở `sources/procedures/moh/` (không đưa vào repo); `moh_map.json` khai báo từng tập (tên file, số QĐ, link) và từng quy trình: `cr` = số thứ tự quy trình Chợ Rẫy tương ứng (bản Bộ Y tế thành bản chính), `rel: true` = chỉ là quy trình liên quan, không có `cr` = thêm vào danh sách với nhóm `g`. Thêm bộ mới (vd hướng dẫn Ngoại khoa Tim mạch – Lồng ngực, Điện quang can thiệp QĐ 2776/2025) = thêm tập vào `vols` + các mục vào `items` rồi build lại; PDF phải có lớp chữ (bản scan cần OCR trước). Chữ trích tự động: đoạn văn nối theo dấu câu, bảng biểu có thể lệch dòng.

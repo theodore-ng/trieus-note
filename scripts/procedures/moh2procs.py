@@ -1,5 +1,5 @@
-"""Trích quy trình từ PDF "Hướng dẫn quy trình kỹ thuật về Tuần hoàn" (Bộ Y tế 2025) theo byt_map.json → byt.json.
-Dùng: python byt2procs.py byt_map.json <thư mục chứa PDF> byt.json
+"""Trích quy trình từ PDF "Hướng dẫn quy trình kỹ thuật về Tuần hoàn" (Bộ Y tế 2025) theo moh_map.json → byt.json.
+Dùng: python moh2procs.py moh_map.json <thư mục chứa PDF> byt.json
 Mỗi mục: {t, h (HTML cùng định dạng với docx2procs: p.h2/p.h3/p.li), ref, url, vol, n, cr?, rel?, g?}.
 Chữ trích tự động từ PDF: đoạn văn được nối lại theo dấu câu, bảng biểu có thể lệch dòng."""
 import html, json, os, re, sys

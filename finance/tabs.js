@@ -26,6 +26,7 @@
     panels.forEach((p) => (p.hidden = p.dataset.tab !== id));
     document.querySelectorAll("#tabbar a").forEach((a) => a.classList.toggle("on", a.hash === "#" + id));
     showSub(panelOf(id), subs[id]);
+    document.dispatchEvent(new CustomEvent("tabshow", { detail: id })); // plan.js runs the Monte Carlo work when Strategy opens
   }
 
   document.addEventListener("click", (e) => {

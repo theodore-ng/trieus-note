@@ -714,9 +714,9 @@ const Cred = {
     const m = [];
     if (this.ai === 'missing') m.push('<b>AI:</b> add a free Groq API key in <a href="#settings">Settings</a> (step-by-step guide there, about 1 minute) to use voice commands, summaries and the smarter OR list.');
     if (this.ai === 'bad') m.push(`<b>AI:</b> ${esc(this.aiMsg)} (<a href="#settings">Settings</a>)`);
-    const g = this.google();
+    const g = location.hash === '#or' ? this.google() : 'ok'; // Google is only needed for the OR tab: the red G icon is enough elsewhere
     if (g === 'missing') m.push('<b>Google:</b> set up the Client ID in <a href="#settings">Settings</a> for the OR schedule.');
-    if (g === 'idle') m.push('<b>Google:</b> not signed in — tap the <b>G</b> icon next to the app name (needed for the OR schedule).');
+    if (g === 'idle') m.push('<b>Google:</b> not signed in — tap the <b>G</b> icon next to the app name to read the schedule from Gmail.');
     return `<div id="credmsg">${m.length ? `<div class="notice small">${m.join('<br>')}</div>` : ''}</div>`;
   },
 };
@@ -846,6 +846,7 @@ function renderOR() {
   const d = new Date(); d.setDate(d.getDate() + orDay);
   const date = ymd(d), hit = orCache[date];
   $app.innerHTML = `${appTabs('or')}
+    ${Cred.banner()}
     <div class="tabs daytabs" role="tablist">${['Today', 'Tomorrow'].map((l, i) => `<button type="button" role="tab" data-d="${i}" aria-selected="${i === orDay}">${l}</button>`).join('')}</div>
     <h2>${esc(d.toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }))}</h2>
     <div id="orday">${hit ? orDayHtml(hit) : '<p class="empty">Not loaded yet.</p>'}</div>

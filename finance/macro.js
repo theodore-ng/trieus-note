@@ -4,14 +4,23 @@
 let M = null, VNM = null, INV = null, NEWS = null, OUTLOOK = null, flowPeriod = "chg3m";
 const RAW = "https://raw.githubusercontent.com/theodore-ng/trieus-note/main/data/";
 
-async function fetchJson(name) {
+// Data files change 4×/day: a normal load revalidates with the server (ETag → 304, no re-download); fresh = the ↻ buttons,
+// which also bypass the raw.githubusercontent CDN cache (~5 min) with a query string.
+const fetchOpt = (fresh) => [fresh ? "?t=" + Date.now() : "", { cache: fresh ? "no-store" : "no-cache" }];
+async function fetchJson(name, fresh = false) {
+  const [q, opt] = fetchOpt(fresh);
   for (const u of [RAW + name, "../data/" + name]) {
-    try { const r = await fetch(u + "?t=" + Date.now(), { cache: "no-store" }); if (r.ok) return await r.json(); } catch { /* try the next source */ }
+    try { const r = await fetch(u + q, opt); if (r.ok) return await r.json(); } catch { /* try the next source */ }
   }
   return null;
 }
-async function loadMacro() {
-  [M, VNM, INV, NEWS, OUTLOOK] = await Promise.all(["macro.json", "vn_macro.json", "invest.json", "news.json", "vn_outlook.json"].map(fetchJson));
+async function loadMacro(fresh = false) {
+  [M, VNM, INV, OUTLOOK] = await Promise.all(["macro.json", "vn_macro.json", "invest.json", "vn_outlook.json"].map((f) => fetchJson(f, fresh)));
+}
+/** News (≈130 KB) is only shown on the Market tab: loaded after the first render, not before. */
+async function loadNews(fresh = false) {
+  NEWS = await fetchJson("news.json", fresh);
+  if (NEWS && document.getElementById("newsHot")) { renderNews(); mktStamp(); }
 }
 const vn = (k) => VNM?.items.find((x) => x.key === k);
 const cpiRate = () => (vn("cpiYoy")?.value ?? 4) / 100;
@@ -246,10 +255,13 @@ function renderNews() {
 }
 
 function renderMacroStatic() {
-  renderVN(); renderFlows(); renderRecession(); renderCycle(); renderOutlook(); renderNews();
-  const t = (x) => (x ? new Date(x).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }) : "—");
-  $("#mktStamp").textContent = `Dữ liệu: thị trường ${t(M?.updated)} · tin tức ${t(NEWS?.updated)} · giá vàng ${t(P?.updated)}${livePNJ ? " (SJC trực tiếp)" : ""}`;
+  renderVN(); renderFlows(); renderRecession(); renderCycle(); renderOutlook(); if (NEWS) renderNews();
+  mktStamp();
   $("#macroStamp").textContent = M ? `Thị trường cập nhật ${new Date(M.updated).toLocaleString("vi-VN")} · Nguồn: Yahoo Finance, FRED, World Bank, Cục Thống kê` : "";
+}
+function mktStamp() {
+  const t = (x) => (x ? new Date(x).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }) : "—");
+  $("#mktStamp").textContent = `Dữ liệu: thị trường ${t(M?.updated)} · tin tức ${NEWS ? t(NEWS.updated) : "đang tải"} · giá vàng ${t(P?.updated)}${livePNJ ? " (SJC trực tiếp)" : ""}`;
 }
 /** Reload the latest data (server updates 4×/day, SJC price live from PNJ) and recompute every analysis. */
 async function refreshMarket() {

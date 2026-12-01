@@ -39,6 +39,8 @@ main { max-width: 1100px; margin: auto; padding: 8px 16px 40px; display: flex; f
 
 /* Sub-sections in a tab: horizontally scrolling chips */
 .subnav { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+/* fade at the right edge on phones: shows there are more pills to scroll to */
+@media (max-width: 600px) { .subnav { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); padding-right: 24px; } }
 .subnav::-webkit-scrollbar { display: none; }
 .subnav button { flex: none; background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 6px 16px; font-weight: 600; font-size: 14px; }
 .subnav button:hover { color: var(--ink); }
@@ -417,3 +419,19 @@ table.hepband tr.hi td { background: color-mix(in srgb, var(--down) 9%, var(--ca
 #briefList li span { grid-column: 1; line-height: 1.45; }
 #briefList li a { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 13px; font-weight: 600; white-space: nowrap; color: var(--accent); text-decoration: none; }
 #briefList li.warn b { color: var(--down); }
+
+/* Phones: iOS zooms into any input under 16px; narrow KPI tiles; show that wide tables scroll */
+@media (max-width: 820px) {
+  input, select, textarea, .neditor textarea, form input, form select, .ntagedit input { font-size: 16px; }
+  .tablewrap {
+    background:
+      linear-gradient(to right, var(--card) 30%, #0000) left / 28px 100% no-repeat local,
+      linear-gradient(to left, var(--card) 30%, #0000) right / 28px 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, #0002, #0000) left / 10px 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, #0002, #0000) right / 10px 100% no-repeat scroll;
+  }
+}
+@media (max-width: 420px) {
+  .kpis { grid-template-columns: 1fr; }
+  #allocTable tr > :nth-child(2) { display: none; } /* value in money: already in the NAV tile and the charts */
+}

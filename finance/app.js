@@ -78,15 +78,18 @@ function validState(x) {
 }
 
 /* ---------- prices ---------- */
-async function loadPrices() {
+async function loadPrices(fresh = false) {
+  const pnj = fetch(PNJ_URL, { cache: "no-store" }).then((r) => r.json()); // live SJC price from PNJ (CORS allowed), in parallel with prices.json
+  pnj.catch(() => {});
+  const [q, opt] = fetchOpt(fresh);
   for (const u of PRICE_URLS) {
     try {
-      const r = await fetch(u + "?t=" + Date.now(), { cache: "no-store" });
+      const r = await fetch(u + q, opt);
       if (r.ok) { P = await r.json(); break; }
     } catch { /* try the next source */ }
   }
-  try { // live SJC price from PNJ (CORS allowed)
-    const j = await (await fetch(PNJ_URL, { cache: "no-store" })).json();
+  try {
+    const j = await pnj;
     const m = Object.fromEntries(j.data.map((r) => [r.masp, r]));
     const f = (v) => (Number(v) * 10) / 1000;
     const live = { sjc_buy: f(m.SJC.giamua), sjc_sell: f(m.SJC.giaban), ring_buy: f(m.N24K.giamua), ring_sell: f(m.N24K.giaban) };
@@ -880,12 +883,14 @@ function start() {
 async function afterLogin(u) {
   user = u;
   $("#login").hidden = true;
-  const { data: prof } = await sb.from("profiles").select("username, role").eq("id", u.id).maybeSingle();
+  const [{ data: prof }, { data, error }] = await Promise.all([
+    sb.from("profiles").select("username, role").eq("id", u.id).maybeSingle(),
+    sb.from("portfolios").select("data").eq("user_id", u.id).maybeSingle(),
+  ]);
   $("#userBox").hidden = false;
   $("#acctLocal").hidden = true;
   $("#userName").textContent = prof?.username || u.email.split("@")[0];
   $("#userRole").hidden = prof?.role !== "admin";
-  const { data, error } = await sb.from("portfolios").select("data").eq("user_id", u.id).maybeSingle();
   if (error) { alert("Không tải được dữ liệu: " + error.message); return; }
   if (data && validState(data.data)) { S = data.data; start(); return; }
   const local = load(); // first sign-in: offer to move the data already in this browser to the account
@@ -898,6 +903,7 @@ async function afterLogin(u) {
 
 (async function main() {
   bind();
+  loadNews(); // not awaited: only the Market tab needs it (renders itself when it arrives)
   await Promise.all([loadPrices(), loadMacro()]);
   if (!P || !P.history?.length) { $("#priceStamp").innerHTML = '<span class="warn">Không tải được giá vàng. Kiểm tra kết nối mạng.</span>'; return; }
   if (sb) {

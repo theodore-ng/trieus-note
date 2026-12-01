@@ -2,6 +2,23 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.11.1 – 01/12/2026
+
+Đợt sửa nhỏ theo bản review giao diện và hiệu năng:
+- **Finance mở nhanh hơn:**
+  - Monte Carlo (thẻ so sánh khẩu vị, dự phóng, điểm hòa) chỉ chạy khi mở tab Chiến lược, không chạy lúc khởi động;
+  - điểm hòa dùng ít đường mô phỏng hơn (nhanh hơn khoảng 2,5 lần, sai số vẫn dưới 0,5%/năm);
+  - giá PNJ tải song song với file giá; hai truy vấn Supabase chạy cùng lúc;
+  - các file dữ liệu dùng lại bản trong cache của trình duyệt khi máy chủ chưa đổi (nút ↻ vẫn luôn lấy bản mới nhất);
+  - tin tức tải sau khi trang đã hiện.
+- **Mọi trang:** thư viện Chart.js và Supabase không còn chặn hiển thị trang.
+- **Trên điện thoại:**
+  - ô nhập chữ 16px nên iPhone không tự phóng to khi chạm (Finance, Notes, đăng nhập);
+  - ô chỉ số Tổng quan 1 cột khi màn hình hẹp;
+  - bảng rộng có bóng ở mép báo còn cuộn được; bảng Cơ cấu tài sản ẩn cột giá trị;
+  - hàng nút mục con mờ dần ở mép phải.
+- **Rounds:** dòng nhắc đăng nhập Google chỉ hiện ở tab OR (ở các tab khác đã có viền đỏ của biểu tượng G).
+
 ## 3.11.0 – 01/12/2026
 
 - **Rounds › tab OR gọn hơn:**

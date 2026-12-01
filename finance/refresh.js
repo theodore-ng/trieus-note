@@ -4,7 +4,7 @@
 
 /** Reload data (server files update 4×/day; SJC price live from PNJ) and recompute every analysis. Shared by all refresh buttons. */
 async function refreshData({ review = false } = {}) {
-  await Promise.all([loadPrices(), loadMacro()]);
+  await Promise.all([loadPrices(true), loadMacro(true), loadNews(true)]);
   goldVNKey = null; simKey = ""; profileCardKey = ""; // recompute even if the data did not change
   taaAt = new Date();
   if (review || analysisAt) { analysisAt = new Date(); const b = $("#btnAnalyze"); if (b) b.textContent = "Phân tích lại"; }

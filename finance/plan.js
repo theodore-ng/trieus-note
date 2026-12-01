@@ -223,9 +223,9 @@ function passiveIncome(mix, p) { // million/year, first year
 /** How much gold must rise per year for the current portfolio to match the target (by median). */
 function breakeven(A, B, years, p) {
   let lo = -10, hi = 40;
-  const diff = (r) => { const s = simulate(A, B, years, { ...p, rGold: r }, 400); return s.A[s.n][1] - s.B[s.n][1]; };
+  const diff = (r) => { const s = simulate(A, B, years, { ...p, rGold: r }, 200); return s.A[s.n][1] - s.B[s.n][1]; };
   if (diff(hi) < 0) return null;
-  for (let k = 0; k < 10; k++) { const mid = (lo + hi) / 2; if (diff(mid) < 0) lo = mid; else hi = mid; }
+  for (let k = 0; k < 8; k++) { const mid = (lo + hi) / 2; if (diff(mid) < 0) lo = mid; else hi = mid; }
   return (lo + hi) / 2;
 }
 
@@ -312,15 +312,26 @@ function renderPlan(st) {
 
   const { profile, ...rest } = p;
   const cardKey = JSON.stringify([cur, rest, S.settings.minKeep, P.latest.premium, c.r]);
-  if (cardKey !== profileCardKey) { profileCardKey = cardKey; renderProfileCards(cur, total, p); }
-  document.querySelectorAll(".pcard").forEach((c) => c.classList.toggle("on", c.dataset.profile === p.profile));
+  const markCard = () => document.querySelectorAll(".pcard").forEach((c) => c.classList.toggle("on", c.dataset.profile === p.profile));
+  if (cardKey !== profileCardKey) { profileCardKey = cardKey; heavy.cards = () => { renderProfileCards(cur, total, p); markCard(); }; }
+  markCard();
 
   renderBacktest(cur, tgt);
   if (typeof renderGoldVN === "function") renderGoldVN();
   // Comparison: re-run the simulation only when the inputs change
   const key = JSON.stringify([cur, tgt, p, P.latest.premium]);
-  if (key === simKey) return;
-  simKey = key;
+  if (key !== simKey) { simKey = key; heavy.cmp = () => renderSimulation(cur, tgt, total, p); }
+  runHeavy();
+}
+/* Monte Carlo work (profile cards, comparison, break-even) only lives on the Strategy tab: run it when that tab is shown, not at start-up. */
+const heavy = {};
+const strategyShown = () => !document.querySelector('.panel[data-tab="strategy"]')?.hidden;
+function runHeavy() {
+  if (!strategyShown()) return;
+  for (const k of Object.keys(heavy)) { const f = heavy[k]; delete heavy[k]; f(); }
+}
+document.addEventListener("tabshow", (e) => { if (e.detail === "strategy") setTimeout(runHeavy, 0); });
+function renderSimulation(cur, tgt, total, p) {
   const pp = profCfg(p.profile), sim = simulate(cur, tgt, p.horizon, pp);
   renderCompare(sim, cur, tgt, total, p);
   const be = breakeven(cur, tgt, p.horizon, pp);

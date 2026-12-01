@@ -823,67 +823,78 @@ async function orReEnrich(date) {
   const hit = orCache[date];
   if (!hit || !C.groqKey || orRetried.has(date) || !hit.ops.some(o => !o.cat || (o.diagnosis && !o.dx_en) || (o.procedure && !o.en))) return;
   orRetried.add(date);
-  const box = document.getElementById('orday'); box?.insertAdjacentHTML('afterbegin', '<p class="small muted" id="oraiwait">Translating with AI…</p>');
+  const box = document.getElementById('orday-' + date); box?.insertAdjacentHTML('afterbegin', '<p class="small muted" id="oraiwait">Translating with AI…</p>');
   const ops = await ORS.enrichSafe(hit.ops.map(o => ({ ...o })), orEnrich);
   orStore(date, ops, ops.ai, ops.aiError, hit.headers);
-  if (location.hash === '#or') renderOR();
+  if (location.hash === '#or' && orView === 'sched') renderOR();
 }
 function orStore(date, ops, ai, aiError, headers) {
   orCache[date] = { ops, at: Date.now(), ai: !!ai, ...(aiError ? { aiError } : {}), ...(headers ? { headers } : {}) };
   const keep = ymd(new Date(Date.now() - 7 * 864e5)); Object.keys(orCache).forEach(k => k < keep && delete orCache[k]);
   try { localStorage.setItem(OR_KEY, JSON.stringify(orCache)); } catch {}
+  statPut(date, ops, !!ai);
 }
-let orDay = 0; // 0 = today, 1 = tomorrow
-// Summary (vascular cases by category, cardiac counted apart) + one section per category; each case = name · OR/order, English operation.
-// Tap a case for the English diagnosis and the Vietnamese original.
 const orCat = op => op.cat || ORS.category(op.diagnosis, op.procedure);
+const plural = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+
+// ---------- OR statistics: per operating day ONLY the number of cases per category (no names, no diagnosis text), kept on this device ----------
+const OR_STATS_KEY = 'trieusnote_ttba_orstats';
+let orStats = {}; try { orStats = JSON.parse(localStorage.getItem(OR_STATS_KEY)) || {}; } catch {}
+function statPut(date, ops, ai) {
+  const c = {}; ops.forEach(op => { const k = orCat(op); c[k] = (c[k] || 0) + 1; });
+  orStats[date] = { c, ...(ai ? { ai: 1 } : {}) };
+  try { localStorage.setItem(OR_STATS_KEY, JSON.stringify(orStats)); } catch {}
+}
+Object.entries(orCache).forEach(([d, h]) => !orStats[d] && h.ops && statPut(d, h.ops, h.ai)); // days loaded before 3.14.0
+
+let orView = 'sched'; // 'sched' (tomorrow + today) | 'stats'
+// One day of the Schedule view: one section per category (vascular from most to least complex, cardiac collapsed at the end);
+// each case = name · OR/order, English operation. Tap a case for the English diagnosis and the Vietnamese original.
 function orDayHtml(hit) {
   if (!hit.ops.length) return '<p class="empty">No Pt tim cases on this day.</p>';
   const by = new Map(ORS.CATS.map(c => [c[0], []]));
   hit.ops.forEach(op => by.get(orCat(op)).push(op));
-  const n = id => by.get(id).length, pl = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
-  const vasc = ORS.CATS.filter(([id]) => id !== 'cardiac' && n(id)), nV = vasc.reduce((a, [id]) => a + n(id), 0), nC = n('cardiac');
-  const max = Math.max(1, ...vasc.map(([id]) => n(id)));
-  const tiers = ['Major', 'Intermediate', 'Minor'].map(t => [t, vasc.filter(c => c[2] === t)]).filter(([, l]) => l.length);
+  const n = id => by.get(id).length;
+  const vasc = ORS.CATS.filter(([id]) => id !== 'cardiac' && n(id)), nC = n('cardiac');
   const rooms = new Set(hit.ops.map(o => o.room)).size;
-  const sum = `<section class="card orsum"><p class="orsum-h"><b>${nV}</b><span>vascular case${nV === 1 ? '' : 's'}</span>${nC ? `<small>+ ${nC} cardiac, not counted</small>` : ''}</p>
-    ${tiers.map(([t, l]) => `<div class="ortier"><p class="ortier-h">${t}<small>${l.reduce((a, [id]) => a + n(id), 0)}</small></p>${l.map(([id, lab]) =>
-      `<button type="button" class="orbar" data-cat="${id}"><span>${esc(lab)}</span><i><em style="width:${Math.round(n(id) / max * 100)}%"></em></i><b>${n(id)}</b></button>`).join('')}</div>`).join('')}</section>`;
   const caseLi = op => `<li><p class="orname">${op.name ? `<b>${esc(op.name)}</b>` : `<b class="muted">${'name' in op ? 'No name in the sheet' : 'Name: tap Reload from Gmail'}</b>`}${op.age ? `<small>${esc(op.age)} y</small>` : ''}<span class="orwhere">OR ${esc(op.room || '?')}${op.position ? ` · #${op.position}` : ''}</span></p>
     <p class="orop"${op.en ? '' : ' lang="vi"'}>${esc(op.en || op.procedure || '(procedure not specified)')}</p>
     <div class="orvi" hidden>${op.dx_en ? `<p><i>Dx</i>${esc(op.dx_en)}</p>` : ''}${op.diagnosis ? `<p lang="vi"><i>CĐ</i>${esc(op.diagnosis)}</p>` : ''}${op.procedure && op.en ? `<p lang="vi"><i>PT</i>${esc(op.procedure)}</p>` : ''}${op.position && op.count ? `<p><i>OR</i>${esc(op.room || '?')}: case ${op.position} of ${op.count} (all departments)</p>` : ''}</div></li>`;
   const sortOps = l => l.sort((a, b) => String(a.room).localeCompare(String(b.room), 'vi', { numeric: true }) || (a.position ?? 99) - (b.position ?? 99));
-  const grp = ([id, lab, tier]) => `<section class="card orgrp" id="orcat-${id}"><header><b>${esc(lab)}</b><small>${tier ? tier + ' · ' : ''}${n(id)}</small></header><ol>${sortOps(by.get(id)).map(caseLi).join('')}</ol></section>`;
-  return `<div class="orday">${sum}${vasc.map(grp).join('')}
-    ${nC ? `<details class="card orgrp orcard"><summary><b>Cardiac surgery</b><small>${n('cardiac')}</small></summary><ol>${sortOps(by.get('cardiac')).map(caseLi).join('')}</ol></details>` : ''}</div>
-    <p class="small muted" style="margin:0">${pl(hit.ops.length, 'case')} · ${pl(rooms, 'OR')} · loaded ${fmtTime(hit.at)} · ${hit.ai ? 'grouped and translated by AI' : 'grouped by keywords'} — tap a case for the diagnosis and the Vietnamese original</p>${hit.ops.some(op => !('name' in op)) ? '<p class="notice small">This list was saved by an older version without patient names: tap <b>Reload from Gmail</b>.</p>' : hit.headers ? `<p class="notice small">No patient-name column found. Column titles in this sheet: <b>${esc(hit.headers.join(' | '))}</b> — send these to update the app.</p>` : ''}${hit.aiError ? `<p class="flag">AI could not translate this list (${esc(hit.aiError)}), so the Vietnamese original is shown. Tap Reload from Gmail to try again.</p>` : ''}`;
+  const grp = ([id, lab, tier]) => `<section class="card orgrp"><header><b>${esc(lab)}</b><small>${tier ? tier + ' · ' : ''}${n(id)}</small></header><ol>${sortOps(by.get(id)).map(caseLi).join('')}</ol></section>`;
+  return `<div class="orday">${vasc.map(grp).join('')}
+    ${nC ? `<details class="card orgrp orcard"><summary><b>Cardiac surgery</b><small>${nC}</small></summary><ol>${sortOps(by.get('cardiac')).map(caseLi).join('')}</ol></details>` : ''}</div>
+    <p class="small muted" style="margin:0">${plural(hit.ops.length, 'case')} · ${plural(rooms, 'OR')} · loaded ${fmtTime(hit.at)} · ${hit.ai ? 'grouped and translated by AI' : 'grouped by keywords'} — tap a case for the diagnosis and the Vietnamese original</p>${hit.ops.some(op => !('name' in op)) ? '<p class="notice small">This list was saved by an older version without patient names: tap <b>Reload from Gmail</b>.</p>' : hit.headers ? `<p class="notice small">No patient-name column found. Column titles in this sheet: <b>${esc(hit.headers.join(' | '))}</b> — send these to update the app.</p>` : ''}${hit.aiError ? `<p class="flag">AI could not translate this list (${esc(hit.aiError)}), so the Vietnamese original is shown. Tap Reload from Gmail to try again.</p>` : ''}`;
 }
+const dayCount = hit => { const v = hit.ops.filter(op => orCat(op) !== 'cardiac').length, c = hit.ops.length - v; return `${plural(v, 'vascular case')}${c ? ` · ${c} cardiac` : ''}`; };
 function renderOR() {
-  const d = new Date(); d.setDate(d.getDate() + orDay);
-  const date = ymd(d), hit = orCache[date];
   $app.innerHTML = `${appTabs('or')}
     ${Cred.banner()}
-    <div class="tabs daytabs" role="tablist">${['Today', 'Tomorrow'].map((l, i) => `<button type="button" role="tab" data-d="${i}" aria-selected="${i === orDay}">${l}</button>`).join('')}</div>
-    <h2>${esc(d.toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }))}</h2>
-    <div id="orday">${hit ? orDayHtml(hit) : '<p class="empty">Not loaded yet.</p>'}</div>
-    <button type="button" class="ghost" id="orload">${hit ? 'Reload from Gmail' : 'Load from Gmail'}</button>
+    <div class="tabs daytabs" role="tablist">${[['sched', 'Schedule'], ['stats', 'Statistics']].map(([k, l]) => `<button type="button" role="tab" data-v="${k}" aria-selected="${k === orView}">${l}</button>`).join('')}</div>
+    <div id="orview" class="orview"></div>`;
+  wireTabs();
+  $app.querySelectorAll('.daytabs [data-v]').forEach(b => (b.onclick = () => { orView = b.dataset.v; renderOR(); }));
+  const box = document.getElementById('orview');
+  if (orView === 'stats') return renderORStats(box);
+  // tomorrow first, then today
+  const days = [1, 0].map(k => { const d = new Date(); d.setDate(d.getDate() + k); return { k, d, date: ymd(d) }; });
+  box.innerHTML = days.map(({ k, d, date }) => { const hit = orCache[date]; return `<section class="orsec">
+      <h2 class="orsec-h"><span>${k ? 'Tomorrow' : 'Today'}</span><small>${esc(d.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: '2-digit' }))}${hit ? ' · ' + dayCount(hit) : ''}</small></h2>
+      <div id="orday-${date}">${hit ? orDayHtml(hit) : '<p class="empty">Not loaded yet.</p>'}</div></section>`; }).join('') + `
+    <button type="button" class="ghost" id="orload">Reload from Gmail</button>
     <div class="card orcal">
       <button type="button" id="orsync">⟳ Add to Google Calendar</button>
       <div id="orres">${Or.html || (C.orLast ? `<p class="small muted">Last updated ${fmtTime(C.orLast)}</p>` : '')}</div>
       <p class="small muted" style="margin:0">Adds one all-day event per operating day from new schedule emails (last ${C.orDays || 2} days, set in Settings).</p>
     </div>
-    <p class="small muted" style="margin:0">Read from the “lịch mổ” email for this date in your Gmail (Pt tim cases only). Patient names stay on this device: only the diagnosis and operation text (names removed) go to the AI, and Calendar events have no names. Kept on this device for 7 days.</p>`;
+    <p class="small muted" style="margin:0">Read from the “lịch mổ” emails in your Gmail (Pt tim cases only). Patient names stay on this device: only the diagnosis and operation text (names removed) go to the AI, and Calendar events have no names. Lists are kept on this device for 7 days; the Statistics tab keeps only case counts.</p>`;
   document.getElementById('orsync').onclick = orButton; orBtnState();
-  wireTabs();
-  $app.querySelectorAll('.orgrp li').forEach(li => { const v = li.querySelector('.orvi'); if (v.childElementCount) li.onclick = () => (v.hidden = !v.hidden); });
-  $app.querySelectorAll('.orbar').forEach(b => (b.onclick = () => document.getElementById('orcat-' + b.dataset.cat)?.scrollIntoView({ behavior: 'smooth', block: 'start' })));
-  $app.querySelectorAll('.daytabs [data-d]').forEach(b => (b.onclick = () => { orDay = +b.dataset.d; renderOR(); }));
-  document.getElementById('orload').onclick = () => googleSignIn(err => (err ? (document.getElementById('orday').innerHTML = `<p class="flag">${esc(err)}</p>`) : orFetch(date)));
-  if (!hit && gOk()) orFetch(date);
-  else if (hit) orReEnrich(date);
+  box.querySelectorAll('.orgrp li').forEach(li => { const v = li.querySelector('.orvi'); if (v.childElementCount) li.onclick = () => (v.hidden = !v.hidden); });
+  document.getElementById('orload').onclick = () => googleSignIn(err => (err ? (document.getElementById('orday-' + days[0].date).innerHTML = `<p class="flag">${esc(err)}</p>`) : days.forEach(x => orFetch(x.date))));
+  days.forEach(({ date }) => { if (!orCache[date] && gOk()) orFetch(date); else if (orCache[date]) orReEnrich(date); });
 }
 async function orFetch(date) {
-  const box = document.getElementById('orday'); if (!box) return;
+  const box = document.getElementById('orday-' + date); if (!box) return;
   box.innerHTML = '<p class="small muted">Reading the schedule email…</p>';
   try {
     await loadScript(XLSX_URL);
@@ -892,11 +903,74 @@ async function orFetch(date) {
     if (window.__TTBA_OR_MOCK__) { r = await window.__TTBA_OR_MOCK__(date); if (r) { r.ops = await ORS.enrichSafe(r.ops, orAI()); r.ai = !!r.ops.ai; r.aiError = r.ops.aiError; } } // mock for tests only
     else r = await ORS.fetchDay({ token: Gtok.token, date, readXlsx, enrich: orAI() });
     if (!r) { box.innerHTML = '<p class="empty">No schedule email for this date in Gmail yet.</p>'; return; }
-    orStore(date, r.ops, r.ai, r.aiError, r.headers || r.ops.headers); if (location.hash === '#or') renderOR();
+    orStore(date, r.ops, r.ai, r.aiError, r.headers || r.ops.headers); if (location.hash === '#or' && orView === 'sched') renderOR();
   } catch (e) {
-    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); box.innerHTML = '<p class="flag">Google sign-in expired. Tap Load again.</p>'; }
+    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); box.innerHTML = '<p class="flag">Google sign-in expired. Tap Reload again.</p>'; }
     else box.innerHTML = `<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.message)}</p>`;
   }
+}
+
+// Statistics view: a month or a year; vascular cases by category (cardiac apart), operating days, and for a year the cases per month.
+const ST = { mode: 'month', y: new Date().getFullYear(), m: new Date().getMonth() }; // m = 0–11
+function statPeriod() {
+  const pad2 = n => String(n).padStart(2, '0');
+  const from = ST.mode === 'year' ? `${ST.y}-01-01` : `${ST.y}-${pad2(ST.m + 1)}-01`;
+  const to = ST.mode === 'year' ? `${ST.y}-12-31` : ymd(new Date(ST.y, ST.m + 1, 0));
+  const label = ST.mode === 'year' ? String(ST.y) : new Date(ST.y, ST.m, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  return { from, to, label };
+}
+function renderORStats(box) {
+  const { from, to, label } = statPeriod();
+  const days = Object.keys(orStats).filter(d => d >= from && d <= to).sort();
+  const tot = Object.fromEntries(ORS.CATS.map(c => [c[0], 0]));
+  days.forEach(d => Object.entries(orStats[d].c).forEach(([k, v]) => (tot[k in tot ? k : 'other'] += v)));
+  const n = id => tot[id], vasc = ORS.CATS.filter(([id]) => id !== 'cardiac' && n(id));
+  const nV = vasc.reduce((a, [id]) => a + n(id), 0), nC = n('cardiac');
+  const opDays = days.filter(d => Object.values(orStats[d].c).some(Boolean)).length, aiDays = days.filter(d => orStats[d].ai).length;
+  const max = Math.max(1, ...vasc.map(([id]) => n(id)));
+  const bar = (lab, k, mx) => `<div class="orbar"><span>${esc(lab)}</span><i><em style="width:${Math.round(k / mx * 100)}%"></em></i><b>${k}</b></div>`;
+  const tiers = ['Major', 'Intermediate', 'Minor'].map(t => [t, vasc.filter(c => c[2] === t)]).filter(([, l]) => l.length);
+  let months = '';
+  if (ST.mode === 'year') {
+    const vOf = d => Object.entries(orStats[d].c).reduce((x, [k, v]) => x + (k === 'cardiac' ? 0 : v), 0);
+    const per = Array.from({ length: 12 }, (_, i) => days.filter(d => +d.slice(5, 7) === i + 1).reduce((a, d) => a + vOf(d), 0));
+    const mx = Math.max(1, ...per);
+    months = `<section class="card orsum"><p class="ortier-h">Vascular cases per month</p><div class="ortier">${per.map((k, i) => bar(new Date(ST.y, i, 1).toLocaleDateString('en-GB', { month: 'short' }), k, mx)).join('')}</div></section>`;
+  }
+  const now = new Date(), atEnd = ST.mode === 'year' ? ST.y >= now.getFullYear() : ST.y * 12 + ST.m >= now.getFullYear() * 12 + now.getMonth();
+  box.innerHTML = `<div class="statbar">
+      <div class="chips" role="tablist">${[['month', 'Month'], ['year', 'Year']].map(([k, l]) => `<button type="button" role="tab" data-m="${k}" aria-selected="${ST.mode === k}">${l}</button>`).join('')}</div>
+      <div class="statnav"><button type="button" class="ghost" id="stprev" aria-label="Previous">‹</button><b>${esc(label)}</b><button type="button" class="ghost" id="stnext" aria-label="Next"${atEnd ? ' disabled' : ''}>›</button></div>
+    </div>
+    ${days.length ? `<section class="card orsum"><p class="orsum-h"><b>${nV}</b><span>vascular case${nV === 1 ? '' : 's'}</span><small>${plural(opDays, 'operating day')}${nC ? ` · + ${nC} cardiac, not counted` : ''}</small></p>
+      ${tiers.map(([t, l]) => `<div class="ortier"><p class="ortier-h">${t}<small>${l.reduce((a, [id]) => a + n(id), 0)}</small></p>${l.map(([id, lab]) => bar(lab, n(id), max)).join('')}</div>`).join('')}</section>${months}`
+      : '<p class="empty">No data for this period yet.</p>'}
+    <button type="button" class="ghost" id="stload">Load ${esc(label)} from Gmail</button>
+    <div id="stmsg"></div>
+    <p class="small muted" style="margin:0">${days.length ? `Data for ${plural(days.length, 'day')} (${dmy(new Date(days[0]))} – ${dmy(new Date(days.at(-1)))}): ${aiDays} grouped by AI, ${days.length - aiDays} by keywords (history loaded from Gmail). ` : ''}Only the number of cases per group is kept for each day, on this device — no names, no diagnoses.</p>`;
+  box.querySelectorAll('[data-m]').forEach(b => (b.onclick = () => { ST.mode = b.dataset.m; renderOR(); }));
+  const step = k => { if (ST.mode === 'year') ST.y += k; else { const t = ST.y * 12 + ST.m + k; ST.y = Math.floor(t / 12); ST.m = t % 12; } renderOR(); };
+  document.getElementById('stprev').onclick = () => step(-1);
+  document.getElementById('stnext').onclick = () => step(1);
+  document.getElementById('stload').onclick = () => googleSignIn(err => (err ? (document.getElementById('stmsg').innerHTML = `<p class="flag">${esc(err)}</p>`) : statLoad(from, to)));
+}
+/** Fill in the days of [from, to] not counted yet from the Gmail history (keyword grouping, or the AI result already cached for that text). */
+async function statLoad(from, to) {
+  const say = h => { const m = document.getElementById('stmsg'); if (m) m.innerHTML = h; };
+  const end = ymd(new Date(Date.now() + 864e5)); if (to > end) to = end;
+  const btn = document.getElementById('stload'); if (btn) btn.disabled = true;
+  say('<p class="small muted">Searching Gmail…</p>');
+  try {
+    await loadScript(XLSX_URL);
+    const opts = { token: Gtok.token, from, to, readXlsx, skip: d => !!orStats[d], progress: (st, k, n) => say(`<p class="small muted">${st === 'emails' ? 'Checking emails' : 'Reading schedules'} ${k}/${n}…</p>`) };
+    const res = window.__TTBA_OR_RANGE_MOCK__ ? await window.__TTBA_OR_RANGE_MOCK__(opts) : await ORS.fetchRange(opts); // mock for tests only
+    res.forEach(({ date, ops }) => { ops.forEach(op => { const x = orAiCache[orKey(op)]; if (x?.cat) op.cat = x.cat; }); statPut(date, ops, false); });
+    if (location.hash === '#or' && orView === 'stats') renderOR();
+    say(`<p class="small muted">${res.length ? `✓ Added ${plural(res.length, 'day')}.` : 'Nothing new: every schedule email in this period is already counted.'}</p>`);
+  } catch (e) {
+    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); say('<p class="flag">Google sign-in expired. Tap Load again.</p>'); }
+    else say(`<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.message)}</p>`);
+  } finally { const b = document.getElementById('stload'); if (b) b.disabled = false; }
 }
 
 // ---------- ward: rooms / beds (S.ward, synced via the WARD_ID row of ttba_cases) ----------

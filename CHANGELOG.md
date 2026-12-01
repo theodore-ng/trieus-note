@@ -2,6 +2,12 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.14.0 – 01/12/2026
+- Rounds › OR: hai tab con **Schedule** và **Statistics** thay cho Today / Tomorrow.
+  - Schedule: Tomorrow ở trên, Today ở dưới trên cùng một trang; dòng tiêu đề mỗi ngày có số ca mạch máu / tim; một nút Reload from Gmail tải cả hai ngày. Bỏ thẻ tổng kết theo ngày.
+  - Statistics: theo **tháng** hoặc **năm** (‹ › để chuyển kỳ): tổng ca mạch máu, số ngày mổ, số ca theo nhóm (Major / Intermediate / Minor), ca tim tính riêng; chế độ năm có thêm số ca mạch máu từng tháng.
+  - Mỗi ngày chỉ lưu **số ca theo nhóm** trên máy (localStorage `trieusnote_ttba_orstats`), không tên, không chẩn đoán. Số liệu được ghi mỗi khi tải lịch; nút **Load … from Gmail** tải bù các ngày còn thiếu của tháng/năm đang xem (chỉ đọc, email mới nhất của mỗi ngày; nhóm theo từ khóa hoặc kết quả AI đã có).
+
 ## 3.13.1 – 01/12/2026
 - Rounds › Utilities: bỏ nút Copy (dòng tiếng Việt) ở Heparin IV và PAD staging; chỉ hiện kết quả.
 - Rounds › Settings: mỗi phần (AI · Groq, Speech recognition, OR schedule → Google Calendar, Data) là một khối thu gọn, dòng tiêu đề có tóm tắt trạng thái. Ô số ngày tự xóa và nút xóa tất cả chuyển vào Data.

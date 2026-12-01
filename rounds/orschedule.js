@@ -223,6 +223,18 @@ const ORS = (() => {
     return out;
   }
 
+  /** The Pt tim rows of one email's .xlsx (null when the email has no spreadsheet). */
+  async function readOps(token, id, readXlsx) {
+    const msg = await api(token, `${GM}/messages/${id}?format=full`);
+    const flat = [], stack = [...(msg.payload?.parts || [])];
+    while (stack.length) { const p = stack.pop(); if (p.parts?.length) stack.push(...p.parts); else flat.push(p); }
+    const part = flat.find(p => (p.filename || "").toLowerCase().endsWith(".xlsx") || (p.mimeType || "").includes("spreadsheet"));
+    if (!part?.body?.attachmentId) return null;
+    const att = await api(token, `${GM}/messages/${id}/attachments/${part.body.attachmentId}`);
+    return parseRows(readXlsx(b64(att.data)));
+  }
+  const subjectOf = m => (m.payload?.headers || []).find(h => h.name.toLowerCase() === "subject")?.value || "";
+
   /** The OR list for ONE day (date = "YYYY-MM-DD") for the OR tab: the newest email within `days` days with that date in its subject,
       labelled or not. Read-only: no label, no Calendar write. Returns {date, ops}, or null if there is no email yet. */
   async function fetchDay({ token, date, readXlsx, days = 7, enrich }) {
@@ -230,19 +242,43 @@ const ORS = (() => {
     const msgs = (await api(token, `${GM}/messages?q=${encodeURIComponent(`${EMAIL_QUERY} after:${after}`)}`)).messages || []; // newest first
     for (const { id } of msgs) {
       const meta = await api(token, `${GM}/messages/${id}?format=metadata&metadataHeaders=Subject`);
-      const subject = (meta.payload?.headers || []).find(h => h.name.toLowerCase() === "subject")?.value || "";
-      if (opDate(subject) !== date) continue;
-      const msg = await api(token, `${GM}/messages/${id}?format=full`);
-      const flat = [], stack = [...(msg.payload?.parts || [])];
-      while (stack.length) { const p = stack.pop(); if (p.parts?.length) stack.push(...p.parts); else flat.push(p); }
-      const part = flat.find(p => (p.filename || "").toLowerCase().endsWith(".xlsx") || (p.mimeType || "").includes("spreadsheet"));
-      if (!part?.body?.attachmentId) continue;
-      const att = await api(token, `${GM}/messages/${id}/attachments/${part.body.attachmentId}`);
-      const ops = await enrichSafe(parseRows(readXlsx(b64(att.data))), enrich);
+      if (opDate(subjectOf(meta)) !== date) continue;
+      const raw = await readOps(token, id, readXlsx);
+      if (!raw) continue;
+      const ops = await enrichSafe(raw, enrich);
       return { date, ops, ai: !!ops.ai, aiError: ops.aiError, headers: ops.headers };
     }
     return null;
   }
 
-  return { classify, category, CATS, translate, parseRows, eventText, opDate, run, fetchDay, enrichSafe, LABELS, ORDER, PREFIX };
+  // run f over items, n at a time
+  async function pool(items, n, f) { let k = 0; await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (k < items.length) await f(items[k++]); })); }
+  /** History for the Statistics view: every operating date in [from, to] ("YYYY-MM-DD") whose schedule email is in Gmail,
+      except dates skip(date) says are known. The newest email per date wins. Read-only. Returns [{date, ops}] (ops = [] when the
+      sheet has no Pt tim case) — the caller keeps only counts. progress(stage, done, total). */
+  async function fetchRange({ token, from, to, readXlsx, skip = () => false, progress = () => {} }) {
+    const shift = (s, k) => { const t = new Date(s + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + k); return t.toISOString().slice(0, 10).replace(/-/g, "/"); };
+    const q = `${EMAIL_QUERY} after:${shift(from, -7)} before:${shift(to, 2)}`; // the email comes a day or more before the operating day
+    const ids = []; let page = "";
+    do {
+      const r = await api(token, `${GM}/messages?maxResults=500&q=${encodeURIComponent(q)}${page ? "&pageToken=" + page : ""}`);
+      ids.push(...(r.messages || []).map(m => m.id)); page = r.nextPageToken || "";
+    } while (page);
+    const pick = new Map(); let done = 0;
+    await pool(ids, 6, async id => {
+      const meta = await api(token, `${GM}/messages/${id}?format=metadata&metadataHeaders=Subject`);
+      const date = opDate(subjectOf(meta)), t = +meta.internalDate || 0;
+      if (date && date >= from && date <= to && !skip(date) && !(pick.get(date)?.t >= t)) pick.set(date, { id, t });
+      progress("emails", ++done, ids.length);
+    });
+    const out = [], list = [...pick]; done = 0;
+    await pool(list, 4, async ([date, { id }]) => {
+      const ops = await readOps(token, id, readXlsx);
+      if (ops) out.push({ date, ops });
+      progress("sheets", ++done, list.length);
+    });
+    return out.sort((a, b) => (a.date < b.date ? -1 : 1));
+  }
+
+  return { classify, category, CATS, translate, parseRows, eventText, opDate, run, fetchDay, fetchRange, enrichSafe, LABELS, ORDER, PREFIX };
 })();

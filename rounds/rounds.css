@@ -380,3 +380,15 @@ details.setsec[open] > summary::before { transform: rotate(90deg); }
 details.setsec > summary > b { flex: 1; }
 details.setsec > summary > span { text-align: right; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 details.setsec > .set { padding: 0 14px 14px; }
+
+/* OR tab: Schedule (tomorrow + today) / Statistics (3.14.0) */
+.orview { display: grid; gap: 12px; }
+.orsec { display: grid; gap: 8px; }
+.orsec-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 6px 0 0; }
+.orsec-h small { font: 400 13px var(--sans, sans-serif); color: var(--muted); }
+div.orbar { cursor: default; }
+.statbar { display: grid; gap: 8px; }
+.statnav { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; }
+.statnav b { font: 600 18px var(--serif, serif); }
+.statnav button { height: 40px; padding: 0; font-size: 20px; }
+.statbar .chips { grid-template-columns: repeat(2, 1fr); }

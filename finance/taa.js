@@ -181,10 +181,7 @@ async function reanalyzeAll() {
   const b = $("#taaRun");
   b.disabled = true; b.textContent = "Đang tải dữ liệu mới…";
   try {
-    await Promise.all([loadPrices(), loadMacro()]);
-    goldVNKey = null; simKey = ""; profileCardKey = ""; // recompute even if the data did not change
-    taaAt = new Date();
-    renderMacroStatic(); render();
+    await refreshData(); // refresh.js
     b.textContent = "✓ Đã phân tích lại";
   } catch (e) { b.textContent = "Lỗi, thử lại"; console.error(e); }
   setTimeout(() => { b.disabled = false; b.textContent = "↻ Phân tích lại toàn bộ"; }, 2500);

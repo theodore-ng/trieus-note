@@ -384,6 +384,7 @@ function route() {
   if (h === 'settings') return renderSettings();
   if (h === 'records') return renderRecords();
   if (h === 'or') return renderOR();
+  if (h === 'tools') return renderTools();
   if (h === 'layout') return renderLayout();
   const g = h.match(/^bed\/([^/]+)\/(\d+)$/);
   if (g && roomById(g[1])) return renderBed(g[1], +g[2]);
@@ -394,7 +395,7 @@ function route() {
 window.addEventListener('hashchange', route);
 const go = h => { if (location.hash === '#' + h) route(); else location.hash = h; };
 // main app tabs (top-level pages only; bed / case / layout pages have a back button)
-const APP_TABS = [['', 'Ward'], ['or', 'OR'], ['records', 'Records'], ['settings', 'Settings']];
+const APP_TABS = [['', 'Ward'], ['or', 'OR'], ['records', 'Records'], ['tools', 'Utilities'], ['settings', 'Settings']];
 const appTabs = cur => `<div class="tabs apptabs" role="tablist">${APP_TABS.map(([h, l]) => `<button type="button" role="tab" data-h="${h}" aria-selected="${h === cur}">${l}</button>`).join('')}</div>`;
 const wireTabs = () => $app.querySelectorAll('.apptabs [data-h]').forEach(b => (b.onclick = () => go(b.dataset.h)));
 // shared 🎤 button: tap to speak, tap again to stop; text is appended to $t
@@ -552,11 +553,13 @@ function hepLines(r) {
   }
   return { init, adj };
 }
-function paneHeparin(c, $p) {
+// c = a case, or (Utilities tab) a scratch object saved by keep(); solo = no case, so Copy only
+function paneHeparin(c, $p, keep = touch, solo = false) {
   if (typeof HEP === 'undefined') { $p.innerHTML = '<div class="notice">Could not load the heparin calculator.</div>'; return; }
   const hset = o => { c.hep = { ...Object.assign({}, HEP_DEF, c.hep || {}), ...o }; };
   const band = b => (b.noChange ? 'No change' : [b.bolusPerKg > 0 && `bolus ${b.bolusPerKg} IU/kg${b.bolusMaxIu ? ` (max ${en(b.bolusMaxIu, 0)})` : ''}`, b.holdOneHour && 'hold 1 hr', `${b.ratePerKg > 0 ? 'increase' : 'decrease'} ${Math.abs(b.ratePerKg)} IU/kg/hr`].filter(Boolean).join(', '));
-  const ins = k => `<div class="row"><button type="button" class="grow" data-ins="${k}">Insert into Treatment</button><button type="button" class="ghost" data-cp="${k}">Copy</button></div>`;
+  const ins = k => solo ? `<div class="row"><button type="button" class="ghost grow" data-cp="${k}">Copy (Vietnamese line)</button></div>`
+    : `<div class="row"><button type="button" class="grow" data-ins="${k}">Insert into Treatment</button><button type="button" class="ghost" data-cp="${k}">Copy</button></div>`;
   let L = {};
   // static part (inputs are kept while typing so the iPhone keyboard stays open)
   const build = () => {
@@ -588,9 +591,9 @@ function paneHeparin(c, $p) {
       </details>`;
     $p.querySelectorAll('input[name]').forEach(el => {
       el.addEventListener('input', () => { if (el.name === 'w') c.bn = { ...patientOf(c), can_nang: el.value.trim() }; else hset({ [el.name]: el.value.trim() }); upd(); });
-      el.addEventListener('change', () => touch(c));
+      el.addEventListener('change', () => keep(c));
     });
-    const setProto = id => { hset({ proto: id, rate: '', aptt: '' }); touch(c); build(); };
+    const setProto = id => { hset({ proto: id, rate: '', aptt: '' }); keep(c); build(); };
     $p.querySelector('#proto').onchange = e => setProto(e.target.value);
     $p.querySelector('#tovte')?.addEventListener('click', () => setProto('vte'));
     $p.querySelectorAll('[data-ins]').forEach(b => (b.onclick = () => {
@@ -616,7 +619,7 @@ function paneHeparin(c, $p) {
     }
     q('#hpinit').innerHTML = r.init ? `<div class="hp-res"><div><small>IV bolus</small><b>${en(r.init.bolus.iu, 0)} IU</b><span>${en(r.init.bolus.mL)} mL${r.init.bolusCapped ? ' · capped at max' : ''}</span></div>
       <div><small>Continuous infusion</small><b>${en(r.init.infusion.mLPerHr)} mL/hr</b><span>${en(r.init.infusion.iuPerHr, 0)} IU/hr${r.init.infusionCapped ? ' · capped at max' : ''}</span></div></div>`
-      : '<p class="small muted" style="margin:0">Enter the weight (here or in the patient info).</p>';
+      : `<p class="small muted" style="margin:0">Enter the weight${solo ? '' : ' (here or in the patient info)'}.</p>`;
     q('[name="rate"]').placeholder = r.init ? String(r.init.infusion.mLPerHr) : '';
     const a = r.adj;
     q('#hpadj').innerHTML = a ? `${a.holdOneHour ? '<p class="hp-stop">Hold the infusion for 1 hour, then restart at the new rate.</p>' : ''}
@@ -755,22 +758,36 @@ For every item return:
   Venous (varicose veins, chronic venous insufficiency, venous ablation / EVLA, DVT),
   Vascular Access (AV fistula or graft for dialysis, dialysis catheter),
   Other (anything else).
+- cat: the clinical category for the OR overview, exactly one of
+  aorta_open (open abdominal / descending thoracic aortic repair, aorto-iliac / aorto-femoral bypass),
+  aorta_endo (EVAR, TEVAR, other aortic stent grafts),
+  carotid (carotid endarterectomy / stenting, carotid, vertebral, subclavian or neck / skull-base bypass),
+  pad_open (open surgery for limb arterial disease: bypass, endarterectomy, patch angioplasty, hybrid),
+  acute (acute limb ischaemia, embolectomy / thrombectomy of arteries, vascular trauma, pseudoaneurysm repair),
+  tumor (carotid body tumour, vascular malformation, haemangioma),
+  pad_endo (angioplasty / stenting of limb or iliac arteries),
+  deep_vein (DVT thrombectomy / thrombolysis, IVC filter, iliac / caval venous stenting),
+  amputation (amputation, debridement, wound surgery),
+  access (AV fistula or graft for dialysis, revision, dialysis / tunnelled catheter),
+  varicose (varicose veins, superficial venous insufficiency: EVLA, RFA, stripping, phlebectomy, sclerotherapy),
+  cardiac (heart surgery: CABG, valves, cardiac tumours, congenital, and ascending aorta / arch replacement on cardiopulmonary bypass),
+  other (any other vascular operation).
 - dx_en: the diagnosis as a concise standard English clinical term, as it would appear on a vascular surgery problem list (e.g. "Chronic limb-threatening ischemia, right leg", "Infrarenal abdominal aortic aneurysm (6 cm)"). Keep side, artery / segment, grade or class (Rutherford, Fontaine, CEAP), size and symptoms when stated; use standard abbreviations only where usual. Do not add anything that is not stated. If dx is empty, return "".
 - en: the operation as a concise standard English surgical term, as a surgeon would write it on an OR list (e.g. "Right femoral-popliteal bypass with PTFE graft", "Left carotid endarterectomy", "EVAR"). Keep side (left / right), level, approach and graft type when stated. Do not add anything that is not stated. If proc is empty, return "".
 Patient names are never included; ignore any placeholder such as [ẩn].
 Return exactly one result per input item, with the same i.`;
 const OR_AI_SCHEMA = { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: {
-  i: { type: 'integer' }, group: { type: 'string', enum: [...ORS.ORDER, 'Other'] }, dx_en: { type: 'string' }, en: { type: 'string' },
-}, required: ['i', 'group', 'dx_en', 'en'], additionalProperties: false } } }, required: ['items'], additionalProperties: false };
+  i: { type: 'integer' }, group: { type: 'string', enum: [...ORS.ORDER, 'Other'] }, cat: { type: 'string', enum: ORS.CATS.map(c => c[0]) }, dx_en: { type: 'string' }, en: { type: 'string' },
+}, required: ['i', 'group', 'cat', 'dx_en', 'en'], additionalProperties: false } } }, required: ['items'], additionalProperties: false };
 const orKey = op => `${op.diagnosis || ''}␟${op.procedure || ''}`.normalize('NFC').toLowerCase();
 /** enrich() for orschedule.js: one Groq call for the texts not cached yet. Returns [{group, en}] aligned with ops. */
 async function orEnrich(ops) {
-  const todo = [...new Map(ops.filter(o => orAiCache[orKey(o)]?.dx_en === undefined).map(o => [orKey(o), o])).values()]; // entries cached before 3.9.2 lack dx_en
+  const todo = [...new Map(ops.filter(o => orAiCache[orKey(o)]?.cat === undefined).map(o => [orKey(o), o])).values()]; // entries cached before 3.11.0 lack cat (before 3.9.2 also dx_en)
   if (todo.length) {
     const hide = (x, o) => maskNames(x, [o.name]).text.replace(/\[TÊN(?: MỚI| \d+)?\]/g, '[ẩn]'); // names never go to the AI
     const items = todo.map((o, i) => ({ i, dx: hide(o.diagnosis, o), proc: hide(o.procedure, o) }));
     const { out } = await llmJSON({ name: 'or_list', system: OR_AI_SYSTEM, content: JSON.stringify(items), schema: OR_AI_SCHEMA, effort: 'low', max_tokens: 3000 });
-    out.items.forEach(x => { const o = todo[x.i]; if (o) orAiCache[orKey(o)] = { group: x.group, dx_en: x.dx_en, en: x.en }; });
+    out.items.forEach(x => { const o = todo[x.i]; if (o) orAiCache[orKey(o)] = { group: x.group, cat: x.cat, dx_en: x.dx_en, en: x.en }; });
     const keys = Object.keys(orAiCache); keys.slice(0, Math.max(0, keys.length - 500)).forEach(k => delete orAiCache[k]);
     try { localStorage.setItem(OR_AI_KEY, JSON.stringify(orAiCache)); } catch {}
   }
@@ -788,7 +805,7 @@ const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')
 const orRetried = new Set();
 async function orReEnrich(date) {
   const hit = orCache[date];
-  if (!hit || !C.groqKey || orRetried.has(date) || !hit.ops.some(o => (o.diagnosis && !o.dx_en) || (o.procedure && !o.en))) return;
+  if (!hit || !C.groqKey || orRetried.has(date) || !hit.ops.some(o => !o.cat || (o.diagnosis && !o.dx_en) || (o.procedure && !o.en))) return;
   orRetried.add(date);
   const box = document.getElementById('orday'); box?.insertAdjacentHTML('afterbegin', '<p class="small muted" id="oraiwait">Translating with AI…</p>');
   const ops = await ORS.enrichSafe(hit.ops.map(o => ({ ...o })), orEnrich);
@@ -801,20 +818,29 @@ function orStore(date, ops, ai, aiError, headers) {
   try { localStorage.setItem(OR_KEY, JSON.stringify(orCache)); } catch {}
 }
 let orDay = 0; // 0 = today, 1 = tomorrow
-// one block per case: order badge | name · age, Dx, Op (English from the AI, Vietnamese original as fallback), group tag
+// Summary (vascular cases by category, cardiac counted apart) + one section per category; each case = name · OR/order, English operation.
+// Tap a case for the English diagnosis and the Vietnamese original.
+const orCat = op => op.cat || ORS.category(op.diagnosis, op.procedure);
 function orDayHtml(hit) {
   if (!hit.ops.length) return '<p class="empty">No Pt tim cases on this day.</p>';
-  const by = new Map();
-  hit.ops.forEach(op => (by.get(op.room) || by.set(op.room, []).get(op.room)).push(op));
-  const rooms = [...by].sort(([a], [b]) => String(a).localeCompare(String(b), 'vi', { numeric: true }));
-  const line = (lab, en, vi) => (en || vi) ? `<p class="orl"><i>${lab}</i><span${en ? '' : ' lang="vi"'}>${esc(en || vi)}</span></p>` : '';
-  const orig = op => (op.dx_en || op.en) ? `<div class="orvi" lang="vi" hidden>${op.diagnosis ? `<p><i>CĐ</i>${esc(op.diagnosis)}</p>` : ''}${op.procedure ? `<p><i>PT</i>${esc(op.procedure)}</p>` : ''}</div>` : '';
-  return `<div class="orday">${rooms.map(([room, l]) => `<section class="card orroom"><header><b>OR ${esc(room || 'n/a')}</b><small>${l.length} case${l.length > 1 ? 's' : ''}</small></header><ol>${l.sort((a, b) => (a.position ?? 99) - (b.position ?? 99)).map(op =>
-    `<li><span class="orpos" title="Order in this OR (all departments)"><b>${op.position || '–'}</b><small>${op.count ? 'of ' + op.count : ''}</small></span><div class="orcase">
-      <p class="orname">${op.name ? `<b>${esc(op.name)}</b>` : `<b class="muted">${'name' in op ? 'No name in the sheet' : 'Name: tap Reload from Gmail'}</b>`}${op.age ? `<small>${esc(op.age)} y</small>` : ''}</p>
-      ${line('Dx', op.dx_en, op.diagnosis)}${line('Op', op.en, op.procedure || '(procedure not specified)')}${orig(op)}
-      <span class="tags"><em class="tag">${esc(ORS.LABELS[op.group || ORS.classify(op.diagnosis, op.procedure)] || 'Other')}</em></span></div></li>`).join('')}</ol></section>`).join('')}</div>
-    <p class="small muted" style="margin:0">${hit.ops.length} case${hit.ops.length > 1 ? 's' : ''} · ${rooms.length} OR${rooms.length > 1 ? 's' : ''} · loaded ${fmtTime(hit.at)}${hit.ai ? ' · English by AI — tap a case to see the Vietnamese original' : ''}</p>${hit.ops.some(op => !('name' in op)) ? '<p class="notice small">This list was saved by an older version without patient names: tap <b>Reload from Gmail</b>.</p>' : hit.headers ? `<p class="notice small">No patient-name column found. Column titles in this sheet: <b>${esc(hit.headers.join(' | '))}</b> — send these to update the app.</p>` : ''}${hit.aiError ? `<p class="flag">AI could not translate this list (${esc(hit.aiError)}), so the Vietnamese original is shown. Tap Reload from Gmail to try again.</p>` : ''}`;
+  const by = new Map(ORS.CATS.map(c => [c[0], []]));
+  hit.ops.forEach(op => by.get(orCat(op)).push(op));
+  const n = id => by.get(id).length, pl = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+  const vasc = ORS.CATS.filter(([id]) => id !== 'cardiac' && n(id)), nV = vasc.reduce((a, [id]) => a + n(id), 0), nC = n('cardiac');
+  const max = Math.max(1, ...vasc.map(([id]) => n(id)));
+  const tiers = ['Major', 'Intermediate', 'Minor'].map(t => [t, vasc.filter(c => c[2] === t)]).filter(([, l]) => l.length);
+  const rooms = new Set(hit.ops.map(o => o.room)).size;
+  const sum = `<section class="card orsum"><p class="orsum-h"><b>${nV}</b><span>vascular case${nV === 1 ? '' : 's'}</span>${nC ? `<small>+ ${nC} cardiac, not counted</small>` : ''}</p>
+    ${tiers.map(([t, l]) => `<div class="ortier"><p class="ortier-h">${t}<small>${l.reduce((a, [id]) => a + n(id), 0)}</small></p>${l.map(([id, lab]) =>
+      `<button type="button" class="orbar" data-cat="${id}"><span>${esc(lab)}</span><i><em style="width:${Math.round(n(id) / max * 100)}%"></em></i><b>${n(id)}</b></button>`).join('')}</div>`).join('')}</section>`;
+  const caseLi = op => `<li><p class="orname">${op.name ? `<b>${esc(op.name)}</b>` : `<b class="muted">${'name' in op ? 'No name in the sheet' : 'Name: tap Reload from Gmail'}</b>`}${op.age ? `<small>${esc(op.age)} y</small>` : ''}<span class="orwhere">OR ${esc(op.room || '?')}${op.position ? ` · #${op.position}` : ''}</span></p>
+    <p class="orop"${op.en ? '' : ' lang="vi"'}>${esc(op.en || op.procedure || '(procedure not specified)')}</p>
+    <div class="orvi" hidden>${op.dx_en ? `<p><i>Dx</i>${esc(op.dx_en)}</p>` : ''}${op.diagnosis ? `<p lang="vi"><i>CĐ</i>${esc(op.diagnosis)}</p>` : ''}${op.procedure && op.en ? `<p lang="vi"><i>PT</i>${esc(op.procedure)}</p>` : ''}${op.position && op.count ? `<p><i>OR</i>${esc(op.room || '?')}: case ${op.position} of ${op.count} (all departments)</p>` : ''}</div></li>`;
+  const sortOps = l => l.sort((a, b) => String(a.room).localeCompare(String(b.room), 'vi', { numeric: true }) || (a.position ?? 99) - (b.position ?? 99));
+  const grp = ([id, lab, tier]) => `<section class="card orgrp" id="orcat-${id}"><header><b>${esc(lab)}</b><small>${tier ? tier + ' · ' : ''}${n(id)}</small></header><ol>${sortOps(by.get(id)).map(caseLi).join('')}</ol></section>`;
+  return `<div class="orday">${sum}${vasc.map(grp).join('')}
+    ${nC ? `<details class="card orgrp orcard"><summary><b>Cardiac surgery</b><small>${n('cardiac')}</small></summary><ol>${sortOps(by.get('cardiac')).map(caseLi).join('')}</ol></details>` : ''}</div>
+    <p class="small muted" style="margin:0">${pl(hit.ops.length, 'case')} · ${pl(rooms, 'OR')} · loaded ${fmtTime(hit.at)} · ${hit.ai ? 'grouped and translated by AI' : 'grouped by keywords'} — tap a case for the diagnosis and the Vietnamese original</p>${hit.ops.some(op => !('name' in op)) ? '<p class="notice small">This list was saved by an older version without patient names: tap <b>Reload from Gmail</b>.</p>' : hit.headers ? `<p class="notice small">No patient-name column found. Column titles in this sheet: <b>${esc(hit.headers.join(' | '))}</b> — send these to update the app.</p>` : ''}${hit.aiError ? `<p class="flag">AI could not translate this list (${esc(hit.aiError)}), so the Vietnamese original is shown. Tap Reload from Gmail to try again.</p>` : ''}`;
 }
 function renderOR() {
   const d = new Date(); d.setDate(d.getDate() + orDay);
@@ -832,7 +858,8 @@ function renderOR() {
     <p class="small muted" style="margin:0">Read from the “lịch mổ” email for this date in your Gmail (Pt tim cases only). Patient names stay on this device: only the diagnosis and operation text (names removed) go to the AI, and Calendar events have no names. Kept on this device for 7 days.</p>`;
   document.getElementById('orsync').onclick = orButton; orBtnState();
   wireTabs();
-  $app.querySelectorAll('.orroom li').forEach(li => { const v = li.querySelector('.orvi'); if (v) li.onclick = () => (v.hidden = !v.hidden); });
+  $app.querySelectorAll('.orgrp li').forEach(li => { const v = li.querySelector('.orvi'); if (v.childElementCount) li.onclick = () => (v.hidden = !v.hidden); });
+  $app.querySelectorAll('.orbar').forEach(b => (b.onclick = () => document.getElementById('orcat-' + b.dataset.cat)?.scrollIntoView({ behavior: 'smooth', block: 'start' })));
   $app.querySelectorAll('.daytabs [data-d]').forEach(b => (b.onclick = () => { orDay = +b.dataset.d; renderOR(); }));
   document.getElementById('orload').onclick = () => googleSignIn(err => (err ? (document.getElementById('orday').innerHTML = `<p class="flag">${esc(err)}</p>`) : orFetch(date)));
   if (!hit && gOk()) orFetch(date);
@@ -1347,10 +1374,11 @@ function padCalc(v) {
   }
   return { text: `- Phân độ (chân ${v.side}): ${lines.join('; ')}.`, lines, linesEn, wifi, warns, short: `Fontaine ${f.stage} · R${ru.category}${ws}` };
 }
-function padPanel(c, box, t, onInsert) {
+// t = the field to insert into; without t (Utilities tab) the result is kept by keep() and can only be copied
+function padPanel(c, box, t, onInsert, keep = touch) {
   const v = Object.assign({}, PAD_DEF, c.pad || {});
-  box.innerHTML = padForm(v) + `<div class="row"><button type="button" class="grow pc-ins">Insert into field</button><button type="button" class="ghost pc-x">Close</button></div>
-    <p class="small muted" style="margin:0">Per Fontaine 1954, Rutherford 1986, WIfI (Mills 2014). Decision support only. The inserted line is in Vietnamese.</p>`;
+  box.innerHTML = padForm(v) + `<div class="row">${t ? '<button type="button" class="grow pc-ins">Insert into field</button><button type="button" class="ghost pc-x">Close</button>' : '<button type="button" class="ghost grow pc-cp">Copy (Vietnamese line)</button>'}</div>
+    <p class="small muted" style="margin:0">Per Fontaine 1954, Rutherford 1986, WIfI (Mills 2014). Decision support only. The ${t ? 'inserted' : 'copied'} line is in Vietnamese.</p>`;
   const fm = box.querySelector('form'), res = box.querySelector('.pc-res');
   let out;
   const upd = () => {
@@ -1361,6 +1389,11 @@ function padPanel(c, box, t, onInsert) {
       ${out.warns.length ? `<details><summary>Notes (${out.warns.length})</summary><ul class="small">${out.warns.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}`;
   };
   fm.addEventListener('input', upd); fm.addEventListener('change', upd); upd();
+  if (!t) {
+    fm.addEventListener('change', () => { c.pad = { ...v }; keep(c); });
+    box.querySelector('.pc-cp').onclick = async () => { try { await navigator.clipboard.writeText(out.text.replace(/^- /, '')); toast('Copied'); } catch { toast('Could not copy'); } };
+    return;
+  }
   box.querySelector('.pc-x').onclick = () => { c.pad = { ...v }; touch(c); box.hidden = true; };
   box.querySelector('.pc-ins').onclick = () => {
     const ls = t.value.split('\n'), i = ls.findIndex(l => /^\s*-?\s*Phân độ/i.test(l));
@@ -1480,6 +1513,25 @@ function paneExport(c, $p) {
 }
 
 // ---------- settings ----------
+// ---------- Utilities tab: Heparin calculator + PAD staging without a patient (inputs kept on this device only, never synced) ----------
+const TOOLS_KEY = 'trieusnote_ttba_tools';
+let toolTab = 'heparin';
+function renderTools() {
+  let u = {}; try { u = JSON.parse(localStorage.getItem(TOOLS_KEY)) || {}; } catch {}
+  u.bn = u.bn || {};
+  const keep = x => { try { localStorage.setItem(TOOLS_KEY, JSON.stringify({ bn: { can_nang: x.bn.can_nang || '' }, hep: x.hep, pad: x.pad })); } catch {} };
+  $app.innerHTML = `${appTabs('tools')}
+    <div class="tabs daytabs" role="tablist">${[['heparin', 'Heparin IV'], ['pad', 'PAD staging']].map(([k, l]) => `<button type="button" role="tab" data-u="${k}" aria-selected="${k === toolTab}">${l}</button>`).join('')}</div>
+    <div id="upane"></div>
+    <p class="small muted" style="margin:0">Not linked to a patient. To put a result into a case summary, use the Heparin tab or the Staging button inside the case.</p>`;
+  wireTabs();
+  $app.querySelectorAll('[data-u]').forEach(b => (b.onclick = () => { toolTab = b.dataset.u; renderTools(); }));
+  const box = document.getElementById('upane');
+  if (toolTab === 'heparin') return paneHeparin(u, box, keep, true);
+  if (typeof PAD === 'undefined') { box.innerHTML = '<div class="notice">Could not load PAD staging.</div>'; return; }
+  box.className = 'card ptool'; padPanel(u, box, null, null, keep);
+}
+
 function renderSettings() {
   document.querySelector('.dock')?.remove();
   $app.innerHTML = `${appTabs('settings')}

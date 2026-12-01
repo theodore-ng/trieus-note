@@ -2,6 +2,17 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.11.0 – 01/12/2026
+
+- **Rounds › tab OR gọn hơn:**
+  - thẻ **tổng kết** ở đầu: tổng số ca mạch máu, chia theo nhóm (Major / Intermediate / Minor, có thanh độ dài); ca phẫu thuật tim đếm riêng, không tính; chạm một nhóm để cuộn tới;
+  - ca được **nhóm theo bệnh lý và mức độ phức tạp**: Aortic – open, Aortic – EVAR / TEVAR, Carotid & supra-aortic, PAD – open, Acute ischemia & trauma, Vascular tumor & malformation, PAD – endovascular, Deep vein & DVT, Amputation & debridement, Other vascular, Dialysis access, Varicose veins; phẫu thuật tim gom vào một khối thu gọn ở cuối;
+  - mỗi ca chỉ còn **họ tên · tuổi, phòng mổ/thứ tự, tên phẫu thuật tiếng Anh**; chạm vào ca để xem chẩn đoán tiếng Anh và bản tiếng Việt gốc;
+  - AI Groq phân nhóm; lịch đã lưu từ bản cũ được phân nhóm lại tự động khi mở tab; không có khóa AI thì phân nhóm theo từ khóa.
+- **Rounds › tab Utilities mới:** máy tính **Heparin IV** và **PAD staging** (Fontaine / Rutherford / WIfI) dùng không cần bệnh nhân, có nút Copy dòng tiếng Việt. Trong hồ sơ ca vẫn có tab Heparin và nút Staging như cũ.
+- **Finance › nút ↻ cạnh "Quản lý tài chính":** tải lại giá vàng, vĩ mô, tin tức, giá quỹ/cổ phiếu rồi tính lại toàn bộ (chu kỳ, vàng VN, tín hiệu chiến thuật, việc cần làm, rà soát danh mục), sau đó hiện bảng **"Bức tranh mới"**: giá vàng, giai đoạn chu kỳ, điều chỉnh chiến thuật đề xuất, việc cần làm trước hết, thời điểm dữ liệu, kèm link tới từng phần; nhắc khi dữ liệu cũ hoặc nhận định vĩ mô (Claude viết tay) đã quá 35 ngày.
+- Sửa: ô nhập và bảng aPTT của Heparin tràn khỏi thẻ trên iPhone.
+
 ## 3.10.1 – 30/11/2026
 
 - **Mọi bệnh nhân đều nằm giường:**

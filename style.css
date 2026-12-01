@@ -399,3 +399,21 @@ table.hepband tr.hi td { background: color-mix(in srgb, var(--down) 9%, var(--ca
 .nadd button { flex: 1; padding: 6px 10px; font-size: 13px; font-weight: 600; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 #trashNote[hidden], .nadd button[hidden] { display: none; }
 #trashNote .danger { margin-left: auto; padding: 3px 8px; font-size: 12.5px; }
+
+/* Finance: header ↻ (refresh everything) + the brief shown afterwards */
+.hbtn { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; margin-left: 4px; border-radius: 50%; background: var(--card); color: var(--accent); border: 1px solid var(--line); box-shadow: var(--shadow); flex: none; }
+.hbtn:hover { color: var(--ink); }
+.hbtn.spin svg { animation: hspin .9s linear infinite; }
+@keyframes hspin { to { transform: rotate(360deg); } }
+#briefDlg { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--ink); box-shadow: 0 12px 40px #0003; }
+#briefDlg::backdrop { background: #0004; }
+.brief { display: grid; gap: 10px; padding: 16px; font-family: var(--sans, inherit); }
+.brief-h { display: flex; align-items: baseline; gap: 8px; margin: 0; }
+.brief-h b { font: 600 19px var(--serif); }
+.brief-h button { margin-left: auto; }
+#briefList { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+#briefList li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+#briefList li b { grid-column: 1; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+#briefList li span { grid-column: 1; line-height: 1.45; }
+#briefList li a { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 13px; font-weight: 600; white-space: nowrap; color: var(--accent); text-decoration: none; }
+#briefList li.warn b { color: var(--down); }

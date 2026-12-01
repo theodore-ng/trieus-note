@@ -61,6 +61,31 @@ const ORS = (() => {
     for (const [name, kws] of KEYWORDS) if (kws.some(k => t.includes(k))) return name;
     return "Other";
   }
+  // ---- OR tab categories (vascular, by condition; listed from most to least complex). "cardiac" is not counted as vascular. ----
+  const CATS = [
+    ["aorta_open", "Aortic – open", "Major"], ["aorta_endo", "Aortic – EVAR / TEVAR", "Major"], ["carotid", "Carotid & supra-aortic", "Major"],
+    ["pad_open", "PAD – open bypass / TEA", "Major"], ["acute", "Acute ischemia & trauma", "Major"], ["tumor", "Vascular tumor & malformation", "Major"],
+    ["pad_endo", "PAD – endovascular", "Intermediate"], ["deep_vein", "Deep vein & DVT", "Intermediate"], ["amputation", "Amputation & debridement", "Intermediate"],
+    ["other", "Other vascular", "Intermediate"], ["access", "Dialysis access", "Minor"], ["varicose", "Varicose veins", "Minor"], ["cardiac", "Cardiac surgery", ""],
+  ];
+  const CAT_IDS = CATS.map(c => c[0]);
+  const has = (t, ws) => ws.some(w => t.includes(w));
+  const ENDO = ["stent", "nong", "bóng", "can thiệp nội mạch", "nội mạch", "evar", "tevar", "endo"];
+  function category(diagnosis, procedure) {
+    const t = nfc(`${diagnosis} ${procedure}`).toLowerCase();
+    if (has(t, ["động mạch vành", "mạch vành", "van hai lá", "van ba lá", "van động mạch chủ", "van tim", "thay van", "sửa van", "u nhày", "u nhầy", "u tim", "bướu tim",
+      "thông liên nhĩ", "thông liên thất", "tim bẩm sinh", "động mạch chủ lên", "quai động mạch chủ"])) return "cardiac";
+    if (has(t, ["u cuộn cảnh", "dị dạng mạch", "dị dạng động tĩnh mạch", "u máu", "u mạch"])) return "tumor";
+    if (has(t, ["fav", "avf", "chạy thận", "thận nhân tạo", "lọc máu", "thông động tĩnh mạch", "cầu nối động tĩnh mạch", "catheter"])) return "access";
+    if (has(t, ["cắt cụt", "tháo khớp", "cắt lọc", "hoại tử"])) return "amputation";
+    if (has(t, ["chấn thương", "vết thương", "tắc mạch cấp", "thiếu máu chi cấp", "fogarty", "lấy huyết khối động mạch"])) return "acute";
+    if (t.includes("động mạch chủ")) return has(t, ENDO) ? "aorta_endo" : "aorta_open";
+    if (has(t, ["động mạch cảnh", "đốt sống", "dưới đòn", "vùng cổ"])) return "carotid";
+    if (has(t, ["giãn tĩnh mạch", "dãn tĩnh mạch", "suy tĩnh mạch", "tĩnh mạch hiển", "laser nội mạch", "sóng cao tần", "rfa", "evla"])) return "varicose";
+    if (has(t, ["huyết khối tĩnh mạch", "tĩnh mạch sâu", "lọc tĩnh mạch", "tĩnh mạch chậu", "tĩnh mạch chủ"])) return "deep_vein";
+    if (has(t, ["động mạch chi", "động mạch đùi", "động mạch khoeo", "động mạch chậu", "động mạch chày", "thiếu máu chi", "xơ vữa"])) return has(t, ENDO) ? "pad_endo" : "pad_open";
+    return "other";
+  }
   function translate(procedure) {
     if (!procedure) return "";
     const key = nfc(procedure).trim().toLowerCase();
@@ -150,6 +175,7 @@ const ORS = (() => {
         if (x && (ORDER.includes(x.group) || x.group === "Other")) op.group = x.group;
         if (x?.en && x.en.trim()) op.en = x.en.trim();
         if (x?.dx_en && x.dx_en.trim()) op.dx_en = x.dx_en.trim();
+        if (CAT_IDS.includes(x?.cat)) op.cat = x.cat;
       });
       ops.ai = true;
     } catch (e) { ops.aiError = e.message || String(e); }
@@ -218,5 +244,5 @@ const ORS = (() => {
     return null;
   }
 
-  return { classify, translate, parseRows, eventText, opDate, run, fetchDay, enrichSafe, LABELS, ORDER, PREFIX };
+  return { classify, category, CATS, translate, parseRows, eventText, opDate, run, fetchDay, enrichSafe, LABELS, ORDER, PREFIX };
 })();

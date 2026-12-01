@@ -256,9 +256,7 @@ async function refreshMarket() {
   const b = $("#mktRefresh");
   b.disabled = true; b.textContent = "Đang cập nhật…";
   try {
-    await Promise.all([loadPrices(), loadMacro()]);
-    goldVNKey = null; simKey = ""; profileCardKey = ""; // recompute even if the data did not change
-    renderMacroStatic(); render();
+    await refreshData(); // refresh.js
     b.textContent = "✓ Đã cập nhật";
   } catch (e) { b.textContent = "Lỗi, thử lại"; console.error(e); }
   setTimeout(() => { b.disabled = false; b.textContent = "↻ Cập nhật & phân tích lại"; }, 2500);

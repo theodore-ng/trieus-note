@@ -2,6 +2,9 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.14.2 – 01/12/2026
+- Rounds: bỏ dùng chung khóa Groq với app Vascular Flow (repo `vascular-patient-manage` đã bị xóa). Khi mở, Rounds xóa bản khóa cũ ở localStorage `groq_api_key` (có thể là khóa đã thu hồi); khóa của Rounds giữ nguyên.
+
 ## 3.14.1 – 01/12/2026
 - Rounds › OR › Statistics: thêm biểu đồ (SVG vẽ tay, không thêm thư viện, dùng được khi ngoại tuyến), chạm vào cột/ô để xem chi tiết.
   - Năm: cột chồng số ca mạch máu từng tháng theo mức phức tạp (Major / Intermediate / Minor, cùng một tông màu đậm → nhạt), và bảng nhiệt nhóm × tháng (mỗi nhóm một dải 12 ô, cùng thang màu).

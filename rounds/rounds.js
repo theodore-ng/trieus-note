@@ -79,9 +79,9 @@ const C = Object.assign({ stt: 'whisper', groqKey: '', model: MODELS[0][0], glos
 // OAuth Client ID (Web application, origin https://theodore-ng.github.io) — not a secret; used when a device has none set
 // 3.6.0: Claude was replaced by Groq — forget the old Claude key and model on this device
 if ('key' in C || !MODELS.some(m => m[0] === C.model)) { delete C.key; C.model = MODELS[0][0]; saveCfg(); }
-// Groq key shared with the Vascular Flow app (vascular-patient-manage, same origin theodore-ng.github.io): its localStorage key 'groq_api_key'
-const SHARED_GROQ = 'groq_api_key';
-if (!C.groqKey) { try { const k = (localStorage.getItem(SHARED_GROQ) || '').trim(); if (k) { C.groqKey = k; saveCfg(); } } catch {} }
+// 3.14.2: the Vascular Flow app (same origin) that shared the Groq key through localStorage 'groq_api_key' was deleted:
+// no more sharing, and the old shared copy (possibly a revoked key) is removed from this device
+try { localStorage.removeItem('groq_api_key'); } catch {}
 const DEFAULT_GCID = '170903685009-9c8ajtomrp6j4ac3tdb4vuc4qe48sfmt.apps.googleusercontent.com';
 if (!C.gClientId) C.gClientId = DEFAULT_GCID;
 S.gone ||= [];
@@ -1722,7 +1722,7 @@ function renderSettings() {
     ${sec('ai', 'AI · Groq', C.groqKey ? 'Key set · ' + esc((MODELS.find(m => m[0] === C.model) || [, C.model])[1]) : 'No key yet', !C.groqKey)}
       <label>Groq API key (free)
         <div class="row"><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_…" class="grow" value="${esc(C.groqKey)}"><button type="button" id="show" class="ghost">Show</button></div>
-        <small>Stored only in this device's browser (shared with the Vascular Flow app on this device). Patient names are masked before sending. Do not use the key on a shared device.</small>
+        <small>Stored only in this device's browser. Patient names are masked before sending. Do not use the key on a shared device.</small>
       </label>
       <div class="row"><button type="button" id="test">Test key</button><a class="ghost btnlink" href="https://console.groq.com/keys" target="_blank" rel="noopener">Get a free key ↗</a><span id="testres" class="small muted"></span></div>
       <details class="small keyhelp"${C.groqKey ? '' : ' open'} id="keyhelp"><summary><b>How to get a free Groq key (about 1 minute)</b></summary><ol>
@@ -1782,7 +1782,7 @@ function renderSettings() {
   $app.querySelectorAll('details.setsec').forEach(d => d.addEventListener('toggle', () => (setOpen[d.dataset.s] = d.open)));
   const $k = document.getElementById('key');
   document.getElementById('show').onclick = e => { $k.type = $k.type === 'password' ? 'text' : 'password'; e.target.textContent = $k.type === 'password' ? 'Show' : 'Hide'; };
-  const collect = () => { C.groqKey = $k.value.trim(); try { if (C.groqKey) localStorage.setItem(SHARED_GROQ, C.groqKey); } catch {} C.model = document.getElementById('model').value; C.glossary = document.getElementById('gloss').value; C.keepDays = Math.max(0, parseInt(document.getElementById('keep').value, 10) || 0); C.stt = document.getElementById('stt').value; saveCfg(); };
+  const collect = () => { C.groqKey = $k.value.trim(); C.model = document.getElementById('model').value; C.glossary = document.getElementById('gloss').value; C.keepDays = Math.max(0, parseInt(document.getElementById('keep').value, 10) || 0); C.stt = document.getElementById('stt').value; saveCfg(); };
   document.getElementById('saveset').onclick = () => { collect(); toast('Settings saved'); Cred.check(); };
   document.getElementById('savekeep').onclick = () => { collect(); toast('Saved'); renderSettings(); };
   document.getElementById('saveor').onclick = () => {

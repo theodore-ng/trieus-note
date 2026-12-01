@@ -308,7 +308,7 @@ function renderPlan(st) {
   $("#planNote").textContent = `Bảng trên là các bước điều chỉnh để danh mục khớp với khẩu vị ${PROFILES[p.profile].name}. Chuyển dần trong 12–18 tháng, không làm một lần; vàng bán theo kế hoạch giảm tỷ trọng vàng (Thực thi).`
     + (activeTilt(p.profile) ? ` Mục tiêu đã gồm điều chỉnh chiến thuật áp dụng ngày ${fmtDate(S.settings.tilt.at)} (Chiến lược › Điều chỉnh chiến thuật).` : "");
 
-  if (analysisAt) { analysisAt = new Date(); renderAnalysis(st); } // already analysed: update with the new data
+  analysisAt = new Date(); renderAnalysis(st); // always shown, recomputed with every render (header ↻ reloads the data)
 
   const { profile, ...rest } = p;
   const cardKey = JSON.stringify([cur, rest, S.settings.minKeep, P.latest.premium, c.r]);
@@ -407,7 +407,7 @@ function renderBacktest(cur, tgt) {
     `<tr><td><b>Tổng</b></td><td></td><td><b>${money(c.V0)} → ${money(V)}</b></td><td><b>${money(c.V0)} → ${money(c.B)}</b></td><td class="${c.B >= V ? "up" : "down"}"><b>${signed(c.B - V)}</b></td></tr>`;
 }
 
-/* ---------- Portfolio review (button in Execution › To-dos): computed in the browser, nothing is sent anywhere ---------- */
+/* ---------- Portfolio review (Execution › To-dos): computed in the browser, nothing is sent anywhere ---------- */
 let analysisAt = null;
 function renderAnalysis(st) {
   const p = planCfg(), cur = currentMix(st), total = Object.values(cur).reduce((a, b) => a + b, 0), tgt = targetMix(total);
@@ -529,7 +529,6 @@ function bindPlan() {
     const p = planCfg(); p.risk = e.target.value; p.profile = p.risk; save(); render();
   });
   $("#profileCards").addEventListener("keydown", pick);
-  $("#btnAnalyze").onclick = () => { analysisAt = new Date(); renderAnalysis(derive()); $("#btnAnalyze").textContent = "Phân tích lại"; };
   $("#horizon").onclick = (e) => {
     const h = e.target.dataset?.h;
     if (!h) return;

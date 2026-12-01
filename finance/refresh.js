@@ -2,13 +2,12 @@
 /* Header ↻ button: reload every data file and recompute everything (macro, cycle, Vietnam gold, TAA signals, to-dos,
    portfolio review), then show a short brief of the new picture. Uses globals from app.js, plan.js, taa.js, macro.js. */
 
-/** Reload data (server files update 4×/day; SJC price live from PNJ) and recompute every analysis. Shared by all refresh buttons. */
-async function refreshData({ review = false } = {}) {
+/** Reload data (server files update 4×/day; SJC price live from PNJ) and recompute every analysis (portfolio review included). */
+async function refreshData() {
   await Promise.all([loadPrices(true), loadMacro(true), loadNews(true)]);
   cacheData();
   goldVNKey = null; simKey = ""; profileCardKey = ""; // recompute even if the data did not change
   taaAt = new Date();
-  if (review || analysisAt) { analysisAt = new Date(); const b = $("#btnAnalyze"); if (b) b.textContent = "Phân tích lại"; }
   renderMacroStatic(); render();
 }
 
@@ -60,7 +59,7 @@ function showBrief() {
   b.onclick = async () => {
     if (b.classList.contains("spin")) return;
     b.classList.add("spin"); b.disabled = true;
-    try { await refreshData({ review: true }); showBrief(); }
+    try { await refreshData(); showBrief(); }
     catch (e) { console.error(e); $("#saveState").innerHTML = '<span class="warn">Làm mới lỗi, thử lại.</span>'; }
     finally { b.classList.remove("spin"); b.disabled = false; }
   };

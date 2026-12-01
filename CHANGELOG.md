@@ -2,6 +2,12 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.13.1 – 01/12/2026
+- Rounds › Utilities: bỏ nút Copy (dòng tiếng Việt) ở Heparin IV và PAD staging; chỉ hiện kết quả.
+- Rounds › Settings: mỗi phần (AI · Groq, Speech recognition, OR schedule → Google Calendar, Data) là một khối thu gọn, dòng tiêu đề có tóm tắt trạng thái. Ô số ngày tự xóa và nút xóa tất cả chuyển vào Data.
+- Rounds › Records: chạm giữ thẻ bệnh nhân để xóa (có hỏi xác nhận).
+- Finance: bỏ nút "Cập nhật & phân tích lại" (Thị trường), "Phân tích lại toàn bộ" (Điều chỉnh chiến thuật) và "Rà soát danh mục" (Việc cần làm); nút ↻ cạnh tên app làm hết các việc này. Rà soát danh mục nay luôn hiện và tự tính lại.
+
 ## 3.13.0 – 01/12/2026
 
 Theo bản review hiệu năng:

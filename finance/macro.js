@@ -264,19 +264,7 @@ function mktStamp() {
   const t = (x) => (x ? new Date(x).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }) : "—");
   $("#mktStamp").textContent = `Dữ liệu: thị trường ${t(M?.updated)} · tin tức ${NEWS ? t(NEWS.updated) : "đang tải"} · giá vàng ${t(P?.updated)}${livePNJ ? " (SJC trực tiếp)" : ""}`;
 }
-/** Reload the latest data (server updates 4×/day, SJC price live from PNJ) and recompute every analysis. */
-async function refreshMarket() {
-  const b = $("#mktRefresh");
-  b.disabled = true; b.textContent = "Đang cập nhật…";
-  try {
-    await refreshData(); // refresh.js
-    b.textContent = "✓ Đã cập nhật";
-  } catch (e) { b.textContent = "Lỗi, thử lại"; console.error(e); }
-  setTimeout(() => { b.disabled = false; b.textContent = "↻ Cập nhật & phân tích lại"; }, 2500);
-}
-
 function bindMacro() {
-  $("#mktRefresh").onclick = refreshMarket;
   document.addEventListener("click", (e) => {
     const t = e.target.closest("#newsHot button, #newsSrc button, #newsMore");
     if (!t) return;

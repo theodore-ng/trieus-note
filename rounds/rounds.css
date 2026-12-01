@@ -286,7 +286,7 @@ details.room > .cases { padding: 0 10px 10px; }
 .sheet-act { margin-top: -4px; }
 
 /* long-press quick edit */
-.bed { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.bed, #reclist .case { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .qe { position: fixed; inset: 0; z-index: 70; background: #2a201633; display: grid; align-items: end; justify-items: center; padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px)); }
 .qe-in { width: min(480px, 100%); display: grid; gap: 10px; padding: 14px; box-shadow: 0 8px 30px #0003; }
 .qe-in > b { font: 600 17px var(--serif, serif); }
@@ -370,3 +370,13 @@ details.room > .cases { padding: 0 10px 10px; }
 .sx.blank .gap { flex: 1; height: 0; margin: 0; border-bottom: 1px dotted #cfc4ae; }
 /* long-press menu: keep Delete away from Archive */
 #qedel { margin-top: 10px; }
+
+/* Settings: one collapsible card per section (3.13.1) */
+details.setsec { padding: 0; }
+details.setsec > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 8px; padding: 13px 14px; font-size: 15.5px; }
+details.setsec > summary::-webkit-details-marker { display: none; }
+details.setsec > summary::before { content: '▸'; color: var(--muted); transition: transform .15s; }
+details.setsec[open] > summary::before { transform: rotate(90deg); }
+details.setsec > summary > b { flex: 1; }
+details.setsec > summary > span { text-align: right; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details.setsec > .set { padding: 0 14px 14px; }

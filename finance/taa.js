@@ -99,7 +99,7 @@ function taaCompute(total) {
 /** Tilt currently applied for profile `k` (null if none). Used in targetMix(). */
 const activeTilt = (k) => (S.settings.tilt && S.settings.tilt.profile === k ? S.settings.tilt.t : null);
 
-let taaAt = null; // time of the last "Phân tích lại toàn bộ" (re-analyse all) in this session
+let taaAt = null; // time of the last full refresh (header ↻, refresh.js) in this session
 function renderTAA(st) {
   const box = $("#taaBox");
   if (!box) return;
@@ -176,14 +176,3 @@ function exportRunPlan(st) {
   URL.revokeObjectURL(a.href);
 }
 
-/** "Phân tích lại toàn bộ" (re-analyse all) button: reload gold prices, macro, funds (server updates 4×/day; SJC live), recompute every analysis and the TAA. */
-async function reanalyzeAll() {
-  const b = $("#taaRun");
-  b.disabled = true; b.textContent = "Đang tải dữ liệu mới…";
-  try {
-    await refreshData(); // refresh.js
-    b.textContent = "✓ Đã phân tích lại";
-  } catch (e) { b.textContent = "Lỗi, thử lại"; console.error(e); }
-  setTimeout(() => { b.disabled = false; b.textContent = "↻ Phân tích lại toàn bộ"; }, 2500);
-}
-document.getElementById("taaRun")?.addEventListener("click", reanalyzeAll);

@@ -569,12 +569,12 @@ function hepLines(r) {
   }
   return { init, adj };
 }
-// c = a case, or (Utilities tab) a scratch object saved by keep(); solo = no case, so Copy only
+// c = a case, or (Utilities tab) a scratch object saved by keep(); solo = no case, so no Insert/Copy buttons
 function paneHeparin(c, $p, keep = touch, solo = false) {
   if (typeof HEP === 'undefined') { $p.innerHTML = '<div class="notice">Could not load the heparin calculator.</div>'; return; }
   const hset = o => { c.hep = { ...Object.assign({}, HEP_DEF, c.hep || {}), ...o }; };
   const band = b => (b.noChange ? 'No change' : [b.bolusPerKg > 0 && `bolus ${b.bolusPerKg} IU/kg${b.bolusMaxIu ? ` (max ${en(b.bolusMaxIu, 0)})` : ''}`, b.holdOneHour && 'hold 1 hr', `${b.ratePerKg > 0 ? 'increase' : 'decrease'} ${Math.abs(b.ratePerKg)} IU/kg/hr`].filter(Boolean).join(', '));
-  const ins = k => solo ? `<div class="row"><button type="button" class="ghost grow" data-cp="${k}">Copy (Vietnamese line)</button></div>`
+  const ins = k => solo ? ''
     : `<div class="row"><button type="button" class="grow" data-ins="${k}">Insert into Treatment</button><button type="button" class="ghost" data-cp="${k}">Copy</button></div>`;
   let L = {};
   // static part (inputs are kept while typing so the iPhone keyboard stays open)
@@ -949,16 +949,20 @@ function renderWard() {
   wireTabs();
   $app.querySelectorAll('.bed').forEach(b => {
     b.onclick = () => { if (b.dataset.held) { delete b.dataset.held; return; } go(`bed/${b.dataset.r}/${b.dataset.b}`); };
-    const c = bedCase(b.dataset.r, +b.dataset.b); if (!c) return;
-    let t = null, x0 = 0, y0 = 0;
-    const cancel = () => { clearTimeout(t); t = null; };
-    b.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; cancel(); t = setTimeout(() => { t = null; b.dataset.held = 1; navigator.vibrate?.(15); quickEdit(c); }, 550); });
-    b.addEventListener('pointermove', e => { if (t && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) cancel(); });
-    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, cancel));
-    b.addEventListener('contextmenu', e => { e.preventDefault(); cancel(); b.dataset.held = 1; quickEdit(c); });
+    const c = bedCase(b.dataset.r, +b.dataset.b); if (c) onHold(b, () => quickEdit(c));
   });
   $app.querySelectorAll('.bmore').forEach(b => (b.onclick = () => { const c = caseById(b.dataset.id); if (c) quickEdit(c); }));
   document.getElementById('editrooms').onclick = () => go('layout');
+}
+/** Touch and hold (or right-click) el → fn(); the click that follows the hold is swallowed by the caller via el.dataset.held. */
+function onHold(el, fn) {
+  let t = null, x0 = 0, y0 = 0;
+  const cancel = () => { clearTimeout(t); t = null; };
+  // pointerdown first drops a flag left by an earlier hold whose click never came
+  el.addEventListener('pointerdown', e => { delete el.dataset.held; x0 = e.clientX; y0 = e.clientY; cancel(); t = setTimeout(() => { t = null; el.dataset.held = 1; navigator.vibrate?.(15); fn(); }, 550); });
+  el.addEventListener('pointermove', e => { if (t && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) cancel(); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => el.addEventListener(ev, cancel));
+  el.addEventListener('contextmenu', e => { e.preventDefault(); cancel(); el.dataset.held = 1; fn(); });
 }
 /** Touch-and-hold a patient line on the Ward: edit name, age and sex in place (names are typed here, never dictated). */
 function quickEdit(c) {
@@ -1015,13 +1019,20 @@ function renderRecords() {
       <input id="recq" type="search" placeholder="Search name or tag" value="${esc(REC.q)}" autocomplete="off" spellcheck="false">
     </div>
     <div class="cases" id="reclist"></div>
-    <p class="muted small">Discharged patients still in a bed stay on the Ward until archived (touch and hold → Archive). ${syncLine()}${C.keepDays > 0 ? `; archived cases are deleted after ${C.keepDays} days without edits` : ''}.</p>`;
+    <p class="muted small">Touch and hold a patient to delete. Discharged patients still in a bed stay on the Ward until archived (touch and hold → Archive). ${syncLine()}${C.keepDays > 0 ? `; archived cases are deleted after ${C.keepDays} days without edits` : ''}.</p>`;
   wireTabs();
   const draw = () => {
     const { list } = recList();
     const box = document.getElementById('reclist');
     box.innerHTML = list.map(c => caseBtn(c).replace('<button class="case"', `<button class="case${c.archived ? '' : ' dcnow'}"`)).join('') || `<p class="empty">${REC.q ? 'No match.' : 'Nothing here yet.'}</p>`;
-    box.querySelectorAll('.case').forEach(b => (b.onclick = () => go('case/' + b.dataset.id)));
+    box.querySelectorAll('.case').forEach(b => {
+      b.onclick = () => { if (b.dataset.held) { delete b.dataset.held; return; } go('case/' + b.dataset.id); };
+      onHold(b, () => setTimeout(() => {
+        const c = caseById(b.dataset.id); if (!c) return;
+        if (!confirm(`Permanently delete ${caseName(c)} and the whole record${c._s ? ' (also on Supabase)' : ''}? This cannot be undone.`)) return;
+        forget(c.id); toast('Patient deleted'); renderRecords();
+      }, 30));
+    });
   };
   $app.querySelectorAll('.chips [data-f]').forEach(b => (b.onclick = () => { REC.f = b.dataset.f; $app.querySelectorAll('.chips [data-f]').forEach(x => x.setAttribute('aria-selected', x === b)); draw(); }));
   document.getElementById('recq').oninput = e => { REC.q = e.target.value; draw(); };
@@ -1401,11 +1412,11 @@ function padCalc(v) {
   }
   return { text: `- Phân độ (chân ${v.side}): ${lines.join('; ')}.`, lines, linesEn, wifi, warns, short: `Fontaine ${f.stage} · R${ru.category}${ws}` };
 }
-// t = the field to insert into; without t (Utilities tab) the result is kept by keep() and can only be copied
+// t = the field to insert into; without t (Utilities tab) the result is only shown, inputs kept by keep()
 function padPanel(c, box, t, onInsert, keep = touch) {
   const v = Object.assign({}, PAD_DEF, c.pad || {});
-  box.innerHTML = padForm(v) + `<div class="row">${t ? '<button type="button" class="grow pc-ins">Insert into field</button><button type="button" class="ghost pc-x">Close</button>' : '<button type="button" class="ghost grow pc-cp">Copy (Vietnamese line)</button>'}</div>
-    <p class="small muted" style="margin:0">Per Fontaine 1954, Rutherford 1986, WIfI (Mills 2014). Decision support only. The ${t ? 'inserted' : 'copied'} line is in Vietnamese.</p>`;
+  box.innerHTML = padForm(v) + (t ? '<div class="row"><button type="button" class="grow pc-ins">Insert into field</button><button type="button" class="ghost pc-x">Close</button></div>' : '') + `
+    <p class="small muted" style="margin:0">Per Fontaine 1954, Rutherford 1986, WIfI (Mills 2014). Decision support only.${t ? ' The inserted line is in Vietnamese.' : ''}</p>`;
   const fm = box.querySelector('form'), res = box.querySelector('.pc-res');
   let out;
   const upd = () => {
@@ -1418,7 +1429,6 @@ function padPanel(c, box, t, onInsert, keep = touch) {
   fm.addEventListener('input', upd); fm.addEventListener('change', upd); upd();
   if (!t) {
     fm.addEventListener('change', () => { c.pad = { ...v }; keep(c); });
-    box.querySelector('.pc-cp').onclick = async () => { try { await navigator.clipboard.writeText(out.text.replace(/^- /, '')); toast('Copied'); } catch { toast('Could not copy'); } };
     return;
   }
   box.querySelector('.pc-x').onclick = () => { c.pad = { ...v }; touch(c); box.hidden = true; };
@@ -1559,10 +1569,12 @@ function renderTools() {
   box.className = 'card ptool'; padPanel(u, box, null, null, keep);
 }
 
+const setOpen = {}; // Settings sections opened in this session
 function renderSettings() {
   document.querySelector('.dock')?.remove();
+  const sec = (k, title, sub, open) => `<details class="card setsec" data-s="${k}"${(setOpen[k] ?? open) ? ' open' : ''}><summary><b>${title}</b><span class="small muted">${sub}</span></summary><div class="set">`;
   $app.innerHTML = `${appTabs('settings')}
-    <div class="set card">
+    ${sec('ai', 'AI · Groq', C.groqKey ? 'Key set · ' + esc((MODELS.find(m => m[0] === C.model) || [, C.model])[1]) : 'No key yet', !C.groqKey)}
       <label>Groq API key (free)
         <div class="row"><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_…" class="grow" value="${esc(C.groqKey)}"><button type="button" id="show" class="ghost">Show</button></div>
         <small>Stored only in this device's browser (shared with the Vascular Flow app on this device). Patient names are masked before sending. Do not use the key on a shared device.</small>
@@ -1583,14 +1595,16 @@ function renderSettings() {
         <textarea id="gloss" rows="7" spellcheck="false">${esc(C.glossary)}</textarea>
         <small>One per line: “as heard = standard spelling”. The AI uses it to normalise terms; add words the recogniser often mishears.</small>
       </label>
-      <label>Auto-delete cases after (days)
-        <input id="keep" type="number" min="0" max="365" step="1" value="${C.keepDays}">
-        <small>Counted from the last edit; 0 = never.</small>
-      </label>
       <button type="button" id="saveset">Save settings</button>
-    </div>
-    <div class="set card">
-      <h3 style="margin:0">OR schedule → Google Calendar</h3>
+    </div></details>
+    ${sec('stt', 'Speech recognition', C.stt === 'whisper' ? 'Groq Whisper' : 'iPhone', false)}
+      <label>Engine
+        <select id="stt"><option value="whisper"${C.stt === 'whisper' ? ' selected' : ''}>Groq Whisper — more accurate for medical terms (text appears after Stop)</option><option value="device"${C.stt !== 'whisper' ? ' selected' : ''}>iPhone — live text while speaking</option></select>
+        <small>Whisper sends the recorded audio to Groq (same free key; the personal glossary steers the spelling). Audio cannot be masked, so do not say patient names — enter names in the patient card instead. iPhone recognition: ${SR ? 'available' : 'not available in this browser'}. The first time, the iPhone asks for microphone access: tap Allow.</small>
+      </label>
+      <button type="button" id="savestt">Save</button>
+    </div></details>
+    ${sec('or', 'OR schedule → Google Calendar', C.gClientId ? 'Client ID set' : 'Not set up', false)}
       <p class="small" style="margin:0">The <b>⟳ Add to Google Calendar</b> button in the OR tab reads schedule emails (“lịch mổ” with an .xlsx) in your Gmail, keeps the Pt tim cases and adds one all-day event per operating day to Google Calendar — the same format as the old operation-schedule GitHub Action. The spreadsheet is read in this browser only; the event has no patient names.</p>
       <label>Google OAuth Client ID
         <input id="gcid" autocomplete="off" spellcheck="false" placeholder="…apps.googleusercontent.com" value="${esc(C.gClientId)}">
@@ -1610,20 +1624,22 @@ function renderSettings() {
         <li>After it works, the old GitHub Action schedule can be turned off.</li>
       </ol></details>
       <button type="button" id="saveor">Save</button>
-    </div>
-    <div class="card set">
-      <label>Speech recognition
-        <select id="stt"><option value="whisper"${C.stt === 'whisper' ? ' selected' : ''}>Groq Whisper — more accurate for medical terms (text appears after Stop)</option><option value="device"${C.stt !== 'whisper' ? ' selected' : ''}>iPhone — live text while speaking</option></select>
-        <small>Whisper sends the recorded audio to Groq (same free key; the personal glossary steers the spelling). Audio cannot be masked, so do not say patient names — enter names in the patient card instead. iPhone recognition: ${SR ? 'available' : 'not available in this browser'}. The first time, the iPhone asks for microphone access: tap Allow.</small>
+    </div></details>
+    ${sec('data', 'Data', `${S.cases.length} case${S.cases.length === 1 ? '' : 's'} · auto-delete ${C.keepDays > 0 ? C.keepDays + ' days' : 'off'}`, false)}
+      <label>Auto-delete cases after (days)
+        <input id="keep" type="number" min="0" max="365" step="1" value="${C.keepDays}">
+        <small>Counted from the last edit; 0 = never.</small>
       </label>
-      <button type="button" id="savestt">Save</button>
+      <button type="button" id="savekeep">Save</button>
       <button type="button" id="wipe" class="danger">Delete all cases (${S.cases.length})</button>
-    </div>`;
+    </div></details>`;
   wireTabs();
+  $app.querySelectorAll('details.setsec').forEach(d => d.addEventListener('toggle', () => (setOpen[d.dataset.s] = d.open)));
   const $k = document.getElementById('key');
   document.getElementById('show').onclick = e => { $k.type = $k.type === 'password' ? 'text' : 'password'; e.target.textContent = $k.type === 'password' ? 'Show' : 'Hide'; };
   const collect = () => { C.groqKey = $k.value.trim(); try { if (C.groqKey) localStorage.setItem(SHARED_GROQ, C.groqKey); } catch {} C.model = document.getElementById('model').value; C.glossary = document.getElementById('gloss').value; C.keepDays = Math.max(0, parseInt(document.getElementById('keep').value, 10) || 0); C.stt = document.getElementById('stt').value; saveCfg(); };
   document.getElementById('saveset').onclick = () => { collect(); toast('Settings saved'); Cred.check(); };
+  document.getElementById('savekeep').onclick = () => { collect(); toast('Saved'); renderSettings(); };
   document.getElementById('saveor').onclick = () => {
     C.gClientId = document.getElementById('gcid').value.trim(); C.gCalendarId = document.getElementById('gcal').value.trim() || 'primary';
     C.orDays = Math.min(30, Math.max(1, parseInt(document.getElementById('ordays').value, 10) || 2)); saveCfg(); Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); orPreload(); toast('Saved');

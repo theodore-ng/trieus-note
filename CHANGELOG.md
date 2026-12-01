@@ -2,6 +2,12 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.14.1 – 01/12/2026
+- Rounds › OR › Statistics: thêm biểu đồ (SVG vẽ tay, không thêm thư viện, dùng được khi ngoại tuyến), chạm vào cột/ô để xem chi tiết.
+  - Năm: cột chồng số ca mạch máu từng tháng theo mức phức tạp (Major / Intermediate / Minor, cùng một tông màu đậm → nhạt), và bảng nhiệt nhóm × tháng (mỗi nhóm một dải 12 ô, cùng thang màu).
+  - Tháng: cột chồng số ca theo thứ trong tuần.
+  - Dòng tổng có so sánh với kỳ trước (▲/▼). Kỳ đang chạy so với cùng thời điểm của kỳ trước; bỏ qua khi kỳ trước chưa đủ dữ liệu.
+
 ## 3.14.0 – 01/12/2026
 - Rounds › OR: hai tab con **Schedule** và **Statistics** thay cho Today / Tomorrow.
   - Schedule: Tomorrow ở trên, Today ở dưới trên cùng một trang; dòng tiêu đề mỗi ngày có số ca mạch máu / tim; một nút Reload from Gmail tải cả hai ngày. Bỏ thẻ tổng kết theo ngày.

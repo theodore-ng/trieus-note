@@ -930,29 +930,100 @@ function renderORStats(box) {
   const max = Math.max(1, ...vasc.map(([id]) => n(id)));
   const bar = (lab, k, mx) => `<div class="orbar"><span>${esc(lab)}</span><i><em style="width:${Math.round(k / mx * 100)}%"></em></i><b>${k}</b></div>`;
   const tiers = ['Major', 'Intermediate', 'Minor'].map(t => [t, vasc.filter(c => c[2] === t)]).filter(([, l]) => l.length);
-  let months = '';
-  if (ST.mode === 'year') {
-    const vOf = d => Object.entries(orStats[d].c).reduce((x, [k, v]) => x + (k === 'cardiac' ? 0 : v), 0);
-    const per = Array.from({ length: 12 }, (_, i) => days.filter(d => +d.slice(5, 7) === i + 1).reduce((a, d) => a + vOf(d), 0));
-    const mx = Math.max(1, ...per);
-    months = `<section class="card orsum"><p class="ortier-h">Vascular cases per month</p><div class="ortier">${per.map((k, i) => bar(new Date(ST.y, i, 1).toLocaleDateString('en-GB', { month: 'short' }), k, mx)).join('')}</div></section>`;
+  // charts: year = cases per month (stacked by complexity) + group × month heatmap; month = cases by weekday
+  const charts = [];
+  const sumTiers = ds => ds.reduce((a, d) => tierVals(orStats[d].c).map((x, i) => x + a[i]), [0, 0, 0]);
+  if (ST.mode === 'year' && days.length) {
+    const mon = i => new Date(ST.y, i, 1).toLocaleDateString('en-GB', { month: 'short' });
+    const byM = Array.from({ length: 12 }, (_, i) => days.filter(d => +d.slice(5, 7) === i + 1));
+    charts.push(chartCard('Vascular cases per month', colChart('stm', byM.map((ds, i) => ({ lab: mon(i)[0], v: sumTiers(ds), name: `${mon(i)} ${ST.y}`, extra: plural(ds.filter(d => Object.values(orStats[d].c).some(Boolean)).length, 'operating day') })))));
+    const rows = vasc.map(([id, lab]) => ({ lab, v: byM.map(ds => ds.reduce((a, d) => a + (orStats[d].c[id] || 0), 0)) }));
+    charts.push(chartCard('Groups by month', heatStrips('sth', rows, Array.from({ length: 12 }, (_, i) => mon(i))), false));
   }
+  if (ST.mode === 'month' && days.length) {
+    const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], wd = d => (new Date(d + 'T00:00').getDay() + 6) % 7;
+    const byW = WD.map((_, i) => days.filter(d => wd(d) === i && Object.values(orStats[d].c).some(Boolean)));
+    charts.push(chartCard('By weekday', colChart('stw', byW.map((ds, i) => ({ lab: WD[i], v: sumTiers(ds), name: WD[i], extra: plural(ds.length, 'operating day') })))));
+  }
+  const months = charts.join('');
+  // change against the previous period. A period still running is compared with the same point of the previous one
+  // (month: up to the same day of the month; year: up to the same date). Skipped when the previous period's data does not
+  // start within its first 10 days (history not loaded), so a partial period never looks like a drop.
+  const prev = (() => {
+    const pf = ST.mode === 'year' ? `${ST.y - 1}-01-01` : ymd(new Date(ST.y, ST.m - 1, 1)), pt = ST.mode === 'year' ? `${ST.y - 1}-12-31` : ymd(new Date(ST.y, ST.m, 0));
+    const today = ymd(new Date()), running = today >= from && today <= to;
+    const cut = running ? (ST.mode === 'year' ? `${ST.y - 1}${today.slice(4)}` : pf.slice(0, 8) + today.slice(8)) : pt;
+    const ds = Object.keys(orStats).filter(d => d >= pf && d <= pt).sort();
+    if (!ds.length || (new Date(ds[0]) - new Date(pf)) / 864e5 > 10) return '';
+    const vOf = d => Object.entries(orStats[d].c).reduce((x, [k, v]) => x + (k === 'cardiac' ? 0 : v), 0);
+    const pv = ds.filter(d => d <= cut).reduce((a, d) => a + vOf(d), 0), dv = nV - pv;
+    const pl = ST.mode === 'year' ? String(ST.y - 1) : new Date(ST.y, ST.m - 1, 1).toLocaleDateString('en-GB', { month: 'long' });
+    return ` · ${dv > 0 ? '▲ ' + dv : dv < 0 ? '▼ ' + -dv : 'same as'} vs ${running ? 'same point in ' : ''}${pl} (${pv})`;
+  })();
   const now = new Date(), atEnd = ST.mode === 'year' ? ST.y >= now.getFullYear() : ST.y * 12 + ST.m >= now.getFullYear() * 12 + now.getMonth();
   box.innerHTML = `<div class="statbar">
       <div class="chips" role="tablist">${[['month', 'Month'], ['year', 'Year']].map(([k, l]) => `<button type="button" role="tab" data-m="${k}" aria-selected="${ST.mode === k}">${l}</button>`).join('')}</div>
       <div class="statnav"><button type="button" class="ghost" id="stprev" aria-label="Previous">‹</button><b>${esc(label)}</b><button type="button" class="ghost" id="stnext" aria-label="Next"${atEnd ? ' disabled' : ''}>›</button></div>
     </div>
-    ${days.length ? `<section class="card orsum"><p class="orsum-h"><b>${nV}</b><span>vascular case${nV === 1 ? '' : 's'}</span><small>${plural(opDays, 'operating day')}${nC ? ` · + ${nC} cardiac, not counted` : ''}</small></p>
+    ${days.length ? `<section class="card orsum"><p class="orsum-h"><b>${nV}</b><span>vascular case${nV === 1 ? '' : 's'}</span><small>${plural(opDays, 'operating day')}${prev}${nC ? ` · + ${nC} cardiac, not counted` : ''}</small></p>
       ${tiers.map(([t, l]) => `<div class="ortier"><p class="ortier-h">${t}<small>${l.reduce((a, [id]) => a + n(id), 0)}</small></p>${l.map(([id, lab]) => bar(lab, n(id), max)).join('')}</div>`).join('')}</section>${months}`
       : '<p class="empty">No data for this period yet.</p>'}
     <button type="button" class="ghost" id="stload">Load ${esc(label)} from Gmail</button>
     <div id="stmsg"></div>
     <p class="small muted" style="margin:0">${days.length ? `Data for ${plural(days.length, 'day')} (${dmy(new Date(days[0]))} – ${dmy(new Date(days.at(-1)))}): ${aiDays} grouped by AI, ${days.length - aiDays} by keywords (history loaded from Gmail). ` : ''}Only the number of cases per group is kept for each day, on this device — no names, no diagnoses.</p>`;
   box.querySelectorAll('[data-m]').forEach(b => (b.onclick = () => { ST.mode = b.dataset.m; renderOR(); }));
+  wireCharts(box);
   const step = k => { if (ST.mode === 'year') ST.y += k; else { const t = ST.y * 12 + ST.m + k; ST.y = Math.floor(t / 12); ST.m = t % 12; } renderOR(); };
   document.getElementById('stprev').onclick = () => step(-1);
   document.getElementById('stnext').onclick = () => step(1);
   document.getElementById('stload').onclick = () => googleSignIn(err => (err ? (document.getElementById('stmsg').innerHTML = `<p class="flag">${esc(err)}</p>`) : statLoad(from, to)));
+}
+// --- small hand-drawn charts for the Statistics view (inline SVG / HTML, no library). Complexity tiers = one hue, dark → light. ---
+const TIERS = [['Major', '#8f3c1c'], ['Intermediate', '#c4683f'], ['Minor', '#e2a27f']];
+const tierVals = c => { const v = [0, 0, 0]; Object.entries(c).forEach(([k, n]) => { const t = (ORS.CATS.find(x => x[0] === k) || ORS.CATS.find(x => x[0] === 'other'))[2], i = TIERS.findIndex(x => x[0] === t); if (i >= 0) v[i] += n; }); return v; };
+const chartCard = (title, body, legend = true) => `<section class="card stchart"><p class="ortier-h">${title}</p>${legend ? `<p class="stlegend">${TIERS.map(([t, col]) => `<span><i style="background:${col}"></i>${t}</span>`).join('')}</p>` : ''}${body}</section>`;
+const CHART_TIP = {}; // chart id → tooltip text per mark
+/** Stacked columns (Major at the base). cols = [{lab, v: [major, intermediate, minor], name, extra}] */
+function colChart(id, cols) {
+  const W = 340, H = 110, top = 16, left = 24, n = cols.length, slot = (W - left) / n, bw = Math.min(24, slot * 0.6);
+  const tot = cols.map(c => c.v.reduce((a, b) => a + b, 0)), max = Math.max(1, ...tot);
+  const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500].find(s => max / s <= 4) || 1000, ymax = Math.ceil(max / step) * step;
+  const Y = v => top + H - (v / ymax) * H;
+  let g = '';
+  for (let t = 0; t <= ymax; t += step) g += `<line x1="${left}" x2="${W}" y1="${Y(t)}" y2="${Y(t)}" class="${t ? 'grid' : 'base'}"/><text x="${left - 5}" y="${Y(t) + 3.5}" class="tick" text-anchor="end">${t}</text>`;
+  CHART_TIP[id] = cols.map((c, i) => `${c.name}: ${plural(tot[i], 'vascular case')}${tot[i] ? ' — ' + TIERS.map(([t], k) => `${t} ${c.v[k]}`).join(' · ') : ''}${c.extra ? ' · ' + c.extra : ''}`);
+  const bars = cols.map((c, i) => {
+    const x = left + i * slot + (slot - bw) / 2; let y0 = Y(0), s = '';
+    const last = c.v.reduce((a, v, k) => (v ? k : a), -1);
+    c.v.forEach((v, k) => {
+      if (!v) return;
+      const h = (v / ymax) * H, y = y0 - h, hh = Math.max(1, h - (k === last ? 0 : 2)); // 2px surface gap between segments
+      if (k === last) { const r = Math.min(4, hh / 2, bw / 2); s += `<path d="M${x},${y + hh}V${y + r}Q${x},${y} ${x + r},${y}H${x + bw - r}Q${x + bw},${y} ${x + bw},${y + r}V${y + hh}Z" fill="${TIERS[k][1]}"/>`; }
+      else s += `<rect x="${x}" y="${y + 2}" width="${bw}" height="${hh}" fill="${TIERS[k][1]}"/>`;
+      y0 = y;
+    });
+    return `<g class="mk" data-c="${id}" data-i="${i}">${s}${tot[i] ? `<text x="${x + bw / 2}" y="${Y(tot[i]) - 4}" class="cap" text-anchor="middle">${tot[i]}</text>` : ''}<text x="${x + bw / 2}" y="${top + H + 14}" class="xl" text-anchor="middle">${esc(c.lab)}</text><rect class="hit" x="${left + i * slot}" y="0" width="${slot}" height="${top + H + 18}"/></g>`;
+  }).join('');
+  return `<svg class="stsvg" viewBox="0 0 ${W} ${top + H + 20}" role="img" aria-label="${esc(cols.map((c, i) => `${c.name} ${tot[i]}`).join(', '))}">${g}${bars}</svg><p class="stread" id="read-${id}">Tap a column for details.</p>`;
+}
+/** Heatmap as one strip per group (name + total above 12 cells), one shared scale. rows = [{lab, v: [12 numbers]}] */
+function heatStrips(id, rows, cols) {
+  const max = Math.max(1, ...rows.flatMap(r => r.v)), tips = [];
+  const html = rows.map(r => `<div class="hrow"><p><span>${esc(r.lab)}</span><b>${r.v.reduce((a, b) => a + b, 0)}</b></p><div class="hcells">${r.v.map((v, j) => {
+    const f = v / max, i = tips.push(`${r.lab} · ${cols[j]}: ${plural(v, 'case')}`) - 1;
+    return `<span class="mk" data-c="${id}" data-i="${i}" style="background:${v ? `color-mix(in srgb, var(--accent) ${Math.round(15 + f * 85)}%, var(--card))` : 'var(--bg)'};color:${f > 0.55 ? '#fff' : 'var(--ink)'}">${v || ''}</span>`;
+  }).join('')}</div></div>`).join('');
+  CHART_TIP[id] = tips;
+  return `<div class="heat"><div class="hcells hhead">${cols.map(c => `<span>${esc(c[0])}</span>`).join('')}</div>${html}</div><p class="stread" id="read-${id}">Darker = more cases (same scale for every row). Tap a cell for details.</p>`;
+}
+function wireCharts(box) {
+  box.querySelectorAll('.mk[data-c]').forEach(m => {
+    const show = () => {
+      const id = m.dataset.c, r = document.getElementById('read-' + id); if (r) r.textContent = CHART_TIP[id][+m.dataset.i];
+      box.querySelectorAll(`.mk[data-c="${id}"]`).forEach(x => x.classList.toggle('dim', x !== m));
+    };
+    m.addEventListener('click', show); m.addEventListener('pointerenter', e => e.pointerType === 'mouse' && show());
+  });
 }
 /** Fill in the days of [from, to] not counted yet from the Gmail history (keyword grouping, or the AI result already cached for that text). */
 async function statLoad(from, to) {

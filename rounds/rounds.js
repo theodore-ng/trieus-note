@@ -102,8 +102,9 @@ const Sync = {
   body: c => { const { _s, ...rest } = c; return JSON.stringify(rest); },
   soon() { if (this.user) { clearTimeout(this.timer); this.timer = setTimeout(() => this.push(), 800); } },
   async init() {
+    if (window.__TTBA_SB__) Object.assign(this, window.__TTBA_SB__); // tests only: fake Supabase client + user
     if (!this.sb) return;
-    try { this.user = await TN.currentUser(); } catch { this.user = null; }
+    if (!this.user) { try { this.user = await TN.currentUser(); } catch { this.user = null; } }
     if (!this.user) { this.state = 'login'; return; }
     await this.pull();
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this.pull(true); });
@@ -112,25 +113,32 @@ const Sync = {
     if (!this.user || this.busy) return this.busy;
     this.busy = (async () => {
       try {
-        const { data, error } = await this.sb.from('ttba_cases').select('id, data');
+        // 1) only ids + timestamps (updated_at is always written = data.updated); 2) full rows only for what changed elsewhere
+        const { data: meta, error } = await this.sb.from('ttba_cases').select('id, updated_at');
         if (error) throw error;
-        const wr = data.find(r => r.id === WARD_ID);
-        if (wr) {
-          if ((wr.data?.updated || 0) > (S.ward.updated || 0)) S.ward = wr.data;
-          if ((wr.data?.updated || 0) === (S.ward.updated || 0)) this.snap[WARD_ID] = JSON.stringify(S.ward);
-        }
-        const remote = new Map(data.filter(r => r.id !== WARD_ID).map(r => [r.id, r.data]));
+        const ts = new Map(meta.map(r => [r.id, Date.parse(String(r.updated_at).replace(/(\.\d{3})\d+/, '$1'))])); // ms precision (older Safari rejects 6 decimals)
         const local = new Map(S.cases.map(c => [c.id, c]));
+        const need = meta.map(r => r.id).filter(id => id === WARD_ID ? ts.get(id) > (S.ward.updated || 0)
+          : local.has(id) ? ts.get(id) > local.get(id).updated : !S.gone.includes(id));
+        const full = new Map();
+        for (let i = 0; i < need.length; i += 100) {
+          const { data, error: e2 } = await this.sb.from('ttba_cases').select('id, data').in('id', need.slice(i, i + 100));
+          if (e2) throw e2;
+          data.forEach(r => full.set(r.id, r.data));
+        }
+        const wr = full.get(WARD_ID);
+        if (wr && (wr.updated || 0) > (S.ward.updated || 0)) S.ward = wr;
+        if (ts.has(WARD_ID) && ts.get(WARD_ID) === (S.ward.updated || 0)) this.snap[WARD_ID] = JSON.stringify(S.ward);
         const out = [];
         for (const c of S.cases) {
-          const r = remote.get(c.id);
-          if (c.demo || (!r && !c._s)) out.push(c);            // sample case, or new case not pushed yet
-          else if (r) out.push(r.updated > c.updated ? { ...r, _s: 1 } : c);
+          const r = full.get(c.id);
+          if (c.demo || (!ts.has(c.id) && !c._s)) out.push(c);   // sample case, or new case not pushed yet
+          else if (ts.has(c.id)) out.push(r && r.updated > c.updated ? { ...r, _s: 1 } : c);
           // otherwise: synced before but gone from Supabase → deleted on another device
         }
-        for (const [id, r] of remote) if (!local.has(id) && !S.gone.includes(id)) out.push({ ...r, _s: 1 });
+        for (const [id, r] of full) if (id !== WARD_ID && !local.has(id)) out.push({ ...r, _s: 1 });
         S.cases = out;
-        for (const c of out) if (c._s && remote.has(c.id) && remote.get(c.id).updated === c.updated) this.snap[c.id] = this.body(c);
+        for (const c of out) if (c._s && ts.get(c.id) === c.updated) this.snap[c.id] = this.body(c);
         this.state = 'on'; this.err = '';
         expired();
         try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {}
@@ -645,7 +653,7 @@ function paneHeparin(c, $p, keep = touch, solo = false) {
 // Google Identity Services must be preloaded so a tap can open the sign-in popup at once (Safari blocks popups opened after an await).
 const GIS_URL = 'https://accounts.google.com/gsi/client', XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 const OR_SCOPE = 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events';
-const loadScript = src => new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)?.dataset.ok) return ok(); const el = document.createElement('script'); el.src = src; el.onload = () => { el.dataset.ok = 1; ok(); }; el.onerror = () => no(new Error('Could not load ' + src)); document.head.append(el); });
+const loadScript = src => new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)?.dataset.ok) return ok(); const el = document.createElement('script'); el.src = src; if (/cdnjs\.cloudflare\.com/.test(src)) el.crossOrigin = 'anonymous'; el.onload = () => { el.dataset.ok = 1; ok(); }; el.onerror = () => no(new Error('Could not load ' + src)); document.head.append(el); });
 // Google token kept in sessionStorage (expires after 1 hour) so the Google icon stays green on reload
 const Gtok = { token: '', exp: 0, client: null, cid: '' };
 try { Object.assign(Gtok, JSON.parse(sessionStorage.getItem('rounds_gtok')) || {}); } catch {}
@@ -1636,7 +1644,7 @@ function renderSettings() {
 expired();
 route();
 Cred.check();
-orPreload(); // preload Google sign-in (see GIS_URL)
+(window.requestIdleCallback || (f => setTimeout(f, 1500)))(orPreload); // preload Google sign-in when idle (a tap must open its popup at once: see GIS_URL)
 // 3.10.1: no more sample case or bed-less cases — delete sample cases, archive active cases without a bed
 S.cases.filter(c => c.demo).forEach(c => forget(c.id));
 S.cases.filter(c => isActive(c) && !c.loc).forEach(archiveCase);

@@ -2,6 +2,19 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.13.0 – 01/12/2026
+
+Theo bản review hiệu năng:
+- **Dùng được khi mạng yếu hoặc mất mạng:** có service worker (`sw.js`). Trang luôn lấy bản mới khi có mạng; khi mất mạng thì mở bản đã lưu. Áp dụng cho trang chủ, Rounds, Finance, Notes, Procedures. Phần cần mạng như Supabase, AI, Gmail, giá trực tiếp vẫn cần mạng.
+- **Finance mở lại gần như tức thì:**
+  - vẽ ngay từ giá và số liệu vĩ mô lưu lần trước, rồi tự cập nhật khi tải xong;
+  - khi đã đăng nhập: hiện ngay danh mục lưu trên máy ("Đang đồng bộ…"), **khóa lưu** cho tới khi tài khoản trả lời, rồi thay bằng bản trên tài khoản;
+  - không kết nối được tài khoản thì chỉ xem ("Ngoại tuyến · chỉ xem"), không bao giờ ghi bản cũ đè lên tài khoản;
+  - bản lưu danh mục trên máy bị xóa khi đăng xuất.
+- **Rounds đồng bộ tăng dần:** mỗi lần mở lại app chỉ tải danh sách mã + thời điểm sửa, rồi tải riêng các ca đã đổi ở máy khác, thay vì tải lại mọi ca. Thư viện đăng nhập Google tải lúc rảnh, không lúc mở app.
+- **Procedures:** dữ liệu tách khỏi trang. Trang còn ~80 KB thay vì 5,9 MB. Danh mục (4,4 MB) tải khi mở; nội dung quy trình (1,5 MB) chỉ tải khi mở quy trình đầu tiên. Cả hai được trình duyệt giữ lại cho tới khi dữ liệu đổi.
+- Thư viện từ CDN tải ở chế độ CORS (`crossorigin`) để lưu được cho chế độ ngoại tuyến.
+
 ## 3.12.0 – 01/12/2026
 
 Rounds, giao diện iPhone (theo bản review):

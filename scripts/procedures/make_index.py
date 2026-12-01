@@ -1,11 +1,21 @@
 """Wrap the built page as Trieu's Note procedures/index.html (shared favicon, browser bar colour).
 The ?v= version is taken from style.css in the root index.html of Trieu's Note."""
-import re, sys
+import hashlib, re, sys
 from pathlib import Path
 src, out = sys.argv[1], sys.argv[2]
 root = Path(__file__).resolve().parents[2]  # webapp/
 v = re.search(r'style\.css\?v=([\w.-]+)', (root / 'index.html').read_text(encoding='utf-8')).group(1)
 body = open(src, encoding='utf-8').read().replace('__V__', v)  # logo.svg?v=__V__ trong template
+# data files from build.py (next to the page) → <name>.<content hash>.json beside index.html; old copies removed
+dest = Path(out).parent
+for name in ('data', 'docs'):
+    raw = (Path(src).parent / f'{name}.json').read_bytes()
+    fn = f'{name}.{hashlib.sha256(raw).hexdigest()[:10]}.json'
+    for old in dest.glob(f'{name}.*.json'):
+        if old.name != fn: old.unlink()
+    (dest / fn).write_bytes(raw)
+    body = body.replace(f'__{name.upper()}_URL__', fn)
+    print('->', fn, round(len(raw) / 1e6, 2), 'MB')
 head = f'''<!doctype html>
 <html lang="vi">
 <head>

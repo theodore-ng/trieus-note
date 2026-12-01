@@ -15,11 +15,12 @@ async function fetchJson(name, fresh = false) {
   return null;
 }
 async function loadMacro(fresh = false) {
-  [M, VNM, INV, OUTLOOK] = await Promise.all(["macro.json", "vn_macro.json", "invest.json", "vn_outlook.json"].map((f) => fetchJson(f, fresh)));
+  const [m, v, i, o] = await Promise.all(["macro.json", "vn_macro.json", "invest.json", "vn_outlook.json"].map((f) => fetchJson(f, fresh)));
+  M = m ?? M; VNM = v ?? VNM; INV = i ?? INV; OUTLOOK = o ?? OUTLOOK; // offline: keep what was shown
 }
 /** News (≈130 KB) is only shown on the Market tab: loaded after the first render, not before. */
 async function loadNews(fresh = false) {
-  NEWS = await fetchJson("news.json", fresh);
+  NEWS = (await fetchJson("news.json", fresh)) ?? NEWS;
   if (NEWS && document.getElementById("newsHot")) { renderNews(); mktStamp(); }
 }
 const vn = (k) => VNM?.items.find((x) => x.key === k);

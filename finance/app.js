@@ -57,12 +57,29 @@ const daysBetween = (a, b) => (new Date(b) - new Date(a)) / 864e5;
 const CFG = window.QV_CONFIG || {};
 const sb = CFG.supabaseUrl && CFG.supabaseKey && window.supabase ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey) : null;
 let user = null, saveTimer = null;
+/* Device caches so a reopen shows the last picture at once (and works offline), then refreshes from the network:
+   - DATA_CACHE: prices + macro files (public data);
+   - ACCT_CACHE: the signed-in user's portfolio (this browser only, removed on sign-out). While it is shown before
+     Supabase answers, or when Supabase cannot be reached, saving is blocked so an old copy never overwrites the account. */
+const DATA_CACHE = "quyvang_datacache_v1", ACCT_CACHE = "quyvang_acct_v1";
+let acctReadOnly = "";   // "" = normal; otherwise the reason saving is blocked
+const lsGet = (k) => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full or blocked: cache is optional */ } };
+function cacheData() { if (P?.history?.length) lsSet(DATA_CACHE, { at: Date.now(), P, livePNJ, M, VNM, INV, OUTLOOK }); }
+function useDataCache() {
+  const c = lsGet(DATA_CACHE);
+  if (!c?.P?.history?.length) return false;
+  ({ P, livePNJ, M, VNM, INV, OUTLOOK } = c);
+  return true;
+}
 
 function save() {
   if (!sb) {
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { alert("Không lưu được vào trình duyệt: " + e.message); }
     return;
   }
+  if (acctReadOnly) { $("#saveState").innerHTML = `<span class="warn">${esc(acctReadOnly)}</span>`; return; }
+  if (user) lsSet(ACCT_CACHE, { uid: user.id, S });
   $("#saveState").textContent = "Đang lưu…";
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
@@ -707,7 +724,7 @@ function bind() {
     if (error) { $("#loginErr").textContent = "Sai tên đăng nhập hoặc mật khẩu."; return; }
     await afterLogin(data.user);
   };
-  $("#btnLogout").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+  $("#btnLogout").onclick = async () => { try { localStorage.removeItem(ACCT_CACHE); } catch { /* ignore */ } await sb.auth.signOut(); location.reload(); };
   $("#pwForm").onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target, msg = $("#pwMsg");
@@ -883,6 +900,13 @@ function start() {
 async function afterLogin(u) {
   user = u;
   $("#login").hidden = true;
+  const cached = lsGet(ACCT_CACHE);
+  const mine = cached?.uid === u.id && validState(cached.S) ? cached.S : null;
+  if (mine && $("#app").hidden) { // show the last copy at once, read-only until the account answers
+    acctReadOnly = "Đang tải dữ liệu tài khoản, chưa lưu được thay đổi…";
+    S = structuredClone(mine); start();
+    $("#saveState").textContent = "Đang đồng bộ…";
+  }
   const [{ data: prof }, { data, error }] = await Promise.all([
     sb.from("profiles").select("username, role").eq("id", u.id).maybeSingle(),
     sb.from("portfolios").select("data").eq("user_id", u.id).maybeSingle(),
@@ -891,8 +915,17 @@ async function afterLogin(u) {
   $("#acctLocal").hidden = true;
   $("#userName").textContent = prof?.username || u.email.split("@")[0];
   $("#userRole").hidden = prof?.role !== "admin";
-  if (error) { alert("Không tải được dữ liệu: " + error.message); return; }
-  if (data && validState(data.data)) { S = data.data; start(); return; }
+  if (error) {
+    if (mine) { // offline / Supabase down: keep showing the device copy, never save it over the account
+      acctReadOnly = "Không kết nối được tài khoản: đang xem bản lưu trên máy, thay đổi chưa được lưu. Tải lại trang khi có mạng.";
+      $("#saveState").innerHTML = `<span class="warn">Ngoại tuyến · chỉ xem</span>`;
+      if ($("#app").hidden) { S = structuredClone(mine); start(); }
+      return;
+    }
+    alert("Không tải được dữ liệu: " + error.message); return;
+  }
+  acctReadOnly = "";
+  if (data && validState(data.data)) { S = data.data; lsSet(ACCT_CACHE, { uid: u.id, S }); start(); $("#saveState").textContent = ""; return; }
   const local = load(); // first sign-in: offer to move the data already in this browser to the account
   if (validState(local) && confirm("Tìm thấy dữ liệu trên trình duyệt này. Chuyển lên tài khoản của bạn?")) {
     S = local; save(); start(); return;
@@ -904,7 +937,10 @@ async function afterLogin(u) {
 (async function main() {
   bind();
   loadNews(); // not awaited: only the Market tab needs it (renders itself when it arrives)
-  await Promise.all([loadPrices(), loadMacro()]);
+  const net = Promise.all([loadPrices(), loadMacro()]).then(() => cacheData());
+  if (useDataCache()) { // last data at once; redraw when the network answers (offline: the cached picture stays)
+    net.then(() => { if ($("#app").hidden) return; goldVNKey = null; simKey = ""; profileCardKey = ""; renderMacroStatic(); render(); });
+  } else await net;
   if (!P || !P.history?.length) { $("#priceStamp").innerHTML = '<span class="warn">Không tải được giá vàng. Kiểm tra kết nối mạng.</span>'; return; }
   if (sb) {
     const { data } = await sb.auth.getSession();
@@ -916,3 +952,5 @@ async function afterLogin(u) {
   if (validState(S)) start();
   else $("#setup").hidden = false;
 })();
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("../sw.js").catch(() => {}); // offline support (sw.js at the site root)

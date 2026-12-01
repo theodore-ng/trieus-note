@@ -4,6 +4,7 @@ moh.json (optional, from moh2procs.py): Ministry of Health procedures, shown fir
 Columns are read by HEADER NAME (the row containing "Mã tương đương"), not by position; rows without a code are skipped (the totals row).
 The field order of each row must match const F in template.html."""
 import datetime, json, re, sys, unicodedata
+from pathlib import Path
 import openpyxl
 
 xlsx, tpl, out, procs_path = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
@@ -95,8 +96,16 @@ for pr in procs:
     k = key(pr["t"])
     pr["rows"] = [i for i, x in enumerate(rk) if x == k]
     print(len(pr["rows"]), pr["t"][:60], [data[i][2] for i in pr["rows"]])
-payload = json.dumps({"chaps": chaps, "cks": cks, "rows": data, "procs": procs}, ensure_ascii=False, separators=(",", ":"))
-payload = payload.replace("</", "<\\/")
-html = open(tpl, encoding="utf-8").read().replace("/*__DATA__*/null", payload)
+# Data go to two JSON files next to the page (make_index.py renames them by content hash):
+#   data.json = catalogue + procedure list (loaded with the page); docs.json = procedure texts [cr html, moh html] (loaded on first open)
+docs = []
+for p in procs:
+    docs.append([p.pop("h", ""), p["byt"].pop("h", "") if p.get("byt") else ""])
+dump = lambda o: json.dumps(o, ensure_ascii=False, separators=(",", ":"))
+outdir = Path(out).parent
+(outdir / "data.json").write_text(dump({"chaps": chaps, "cks": cks, "rows": data, "procs": procs}), encoding="utf-8")
+(outdir / "docs.json").write_text(dump(docs), encoding="utf-8")
+html = open(tpl, encoding="utf-8").read()
 open(out, "w", encoding="utf-8").write(html)
-print(len(data), "rows,", len(chaps), "chapters,", "QĐ cột:", [l for _, l in QD], ",", round(len(html.encode()) / 1e6, 2), "MB")
+print(len(data), "rows,", len(chaps), "chapters,", "QĐ cột:", [l for _, l in QD], ",",
+      round((outdir / "data.json").stat().st_size / 1e6, 2), "MB data +", round((outdir / "docs.json").stat().st_size / 1e6, 2), "MB docs")

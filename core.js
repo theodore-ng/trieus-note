@@ -45,3 +45,5 @@ const TN = (() => {
 
   return { sb, $, esc, today, currentUser, signIn, signOut, profile, version, download };
 })();
+// offline support: sw.js sits next to this file at the site root
+if ("serviceWorker" in navigator && document.currentScript) navigator.serviceWorker.register(new URL("sw.js", document.currentScript.src)).catch(() => {});

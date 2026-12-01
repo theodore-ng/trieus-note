@@ -210,7 +210,6 @@ details.room > summary > span:first-child { flex: 1; }
 .act textarea { min-height: 48px; }
 
 /* main tabs, bed rows */
-.apptabs { margin-bottom: 2px; }
 .room-hd, .room-ed { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 36px 36px; gap: 6px; align-items: center; }
 .room-hd { padding-bottom: 4px; }
 .room-hd span:first-child { padding-left: 2px; }
@@ -220,8 +219,6 @@ details.room > summary > span:first-child { flex: 1; }
 .room-ed.chg input { border-color: var(--accent); background: #fbf6e8; }
 
 /* tab OR */
-.apptabs { grid-template-columns: repeat(5, 1fr); }
-.apptabs button { padding: 0 2px; font-size: 13.5px; letter-spacing: -.01em; }
 .daytabs { grid-template-columns: repeat(2, 1fr); }
 .orday { display: grid; gap: 10px; }
 
@@ -346,3 +343,30 @@ details.room > .cases { padding: 0 10px 10px; }
 
 /* Utilities tab */
 .ptool { display: grid; gap: 10px; }
+
+/* 3.12.0: app tabs as a bottom bar (thumb reach, ≥ 44 px targets) */
+.apptabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 14; display: grid; grid-template-columns: repeat(5, 1fr); background: var(--card); border-top: 1px solid var(--line); padding: 2px 4px env(safe-area-inset-bottom, 0px); }
+.apptabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 54px; padding: 4px 0; background: none; border: 0; border-radius: 0; box-shadow: none; color: var(--muted); font-size: 11px; font-weight: 600; }
+.apptabs button[aria-selected="true"] { color: var(--accent); }
+.apptabs svg { width: 23px; height: 23px; }
+/* Ward: ⋯ per patient, empty beds as a line of chips */
+.bedrow { display: grid; grid-template-columns: minmax(0, 1fr) 40px; align-items: stretch; border-bottom: 1px solid var(--line); }
+.bedrow .bed { border-bottom: 0; }
+.beds .bedrow:last-child { border-bottom: 0; }
+.bmore { padding: 0; background: none; border: 0; box-shadow: none; color: var(--muted); font-size: 20px; line-height: 1; border-radius: 8px; }
+.bmore:active { background: var(--bg); }
+.bfree { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 4px; font-size: 13px; color: var(--muted); }
+.bfree span { margin-right: 2px; }
+.bed.free { display: grid; place-items: center; width: 34px; height: 34px; min-height: 0; padding: 0; border: 1px dashed var(--line); border-radius: 50%; color: var(--muted); font-weight: 700; font-size: 13px; }
+/* bed page: command bar fixed at the bottom */
+.cmdbar .cmdin { max-width: 760px; margin: auto; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: end; }
+.cmdbar textarea { width: 100%; min-height: 44px; overflow-y: hidden; max-height: 120px; resize: none; padding: 11px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; font-size: 16px; line-height: 1.35; }
+.cmdbar button { height: 44px; min-width: 48px; padding: 0 14px; }
+.cmdbar #cmdmic { font-size: 18px; padding: 0 10px; }
+.cmdbar #cmdmic.on { background: var(--down); border-color: var(--down); color: #fff; }
+/* blank summary sections: one line each */
+.sx.blank { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; }
+.sx.blank h4 { margin: 0; flex: none; }
+.sx.blank .gap { flex: 1; height: 0; margin: 0; border-bottom: 1px dotted #cfc4ae; }
+/* long-press menu: keep Delete away from Archive */
+#qedel { margin-top: 10px; }

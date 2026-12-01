@@ -396,17 +396,25 @@ window.addEventListener('hashchange', route);
 const go = h => { if (location.hash === '#' + h) route(); else location.hash = h; };
 // main app tabs (top-level pages only; bed / case / layout pages have a back button)
 const APP_TABS = [['', 'Ward'], ['or', 'OR'], ['records', 'Records'], ['tools', 'Utilities'], ['settings', 'Settings']];
-const appTabs = cur => `<div class="tabs apptabs" role="tablist">${APP_TABS.map(([h, l]) => `<button type="button" role="tab" data-h="${h}" aria-selected="${h === cur}">${l}</button>`).join('')}</div>`;
+// simple line icons (24×24, stroke = currentColor)
+const TAB_ICON = {
+  '': '<path d="M3 18V8m0 6h18v4M7 11h5a2 2 0 0 1 2 2v1M21 18v-5a2 2 0 0 0-2-2h-3"/><circle cx="6.5" cy="11" r="1.5"/>',
+  or: '<path d="M4 20 15 9m-2-2 4-4 4 4-4 4zM4 20h5"/>',
+  records: '<path d="M4 6a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 13h8"/>',
+  tools: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h2m4 0h2M8 16h2m4 0h2"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.9 4.9 7 7m10 10 2.1 2.1M2 12h3m14 0h3M4.9 19.1 7 17m10-10 2.1-2.1"/>',
+};
+const appTabs = cur => `<nav class="apptabs" role="tablist">${APP_TABS.map(([h, l]) => `<button type="button" role="tab" data-h="${h}" aria-selected="${h === cur}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${TAB_ICON[h]}</svg><span>${l}</span></button>`).join('')}</nav>`;
 const wireTabs = () => $app.querySelectorAll('.apptabs [data-h]').forEach(b => (b.onclick = () => go(b.dataset.h)));
 // shared 🎤 button: tap to speak, tap again to stop; text is appended to $t
-function wireMic($mic, $t) {
+function wireMic($mic, $t, off = '🎤 Speak', on = '■ Stop') {
   if (!$mic) return;
   $mic.onclick = async () => {
     if (Dict.pending) return;
-    if (Dict.active) { $mic.classList.remove('on'); $mic.textContent = '🎤 Speak'; await micText($t); return; }
+    if (Dict.active) { $mic.classList.remove('on'); $mic.textContent = off; await micText($t); $t.dispatchEvent(new Event('input')); return; }
     const base = $t.dataset.base = $t.value.trim();
-    const ok = await Dict.start((fin, interim, failed) => { $t.value = joinText(base, joinText(fin, interim)); if (failed) { $mic.classList.remove('on'); $mic.textContent = '🎤 Speak'; } });
-    if (ok) { $mic.classList.add('on'); $mic.textContent = '■ Stop'; }
+    const ok = await Dict.start((fin, interim, failed) => { $t.value = joinText(base, joinText(fin, interim)); $t.dispatchEvent(new Event('input')); if (failed) { $mic.classList.remove('on'); $mic.textContent = off; } });
+    if (ok) { $mic.classList.add('on'); $mic.textContent = on; }
   };
 }
 // stop dictation (if running) and return the field's text; the field becomes base + final transcript
@@ -904,13 +912,13 @@ const caseBtn = c => `<button class="case" type="button" data-id="${c.id}"><b>${
 // one line per bed: number · name, age/sex, tags on one line · counters (open to-dos ☐, notes ⚠, DC)
 function bedHtml(r, b) {
   const c = bedCase(r.id, b);
-  if (!c) return `<button type="button" class="bed free" data-r="${r.id}" data-b="${b}"><span class="bno">${b}</span><span class="bmain">Empty</span></button>`;
+  if (!c) return '';
   const pt = patientOf(c), todo = (c.todos || []).filter(t => !t.done).length, notes = (c.notes || []).length;
   const tags = caseTags(c).filter(([k]) => k !== 'dc');
   const meta = [pt.tuoi, pt.gioi && (pt.gioi === 'nu' ? 'F' : 'M')].filter(Boolean).join(' ');
-  return `<button type="button" class="bed${c.discharge ? ' dc' : ''}" data-r="${r.id}" data-b="${b}"><span class="bno">${b}</span>
+  return `<div class="bedrow"><button type="button" class="bed${c.discharge ? ' dc' : ''}" data-r="${r.id}" data-b="${b}"><span class="bno">${b}</span>
     <span class="bmain"><span class="bname"><b>${esc(caseName(c))}</b>${meta ? `<small>${esc(meta)}</small>` : ''}</span>${tags.length ? `<span class="tags">${tags.map(([k, l]) => `<em class="tag ${k}">${esc(l)}</em>`).join('')}</span>` : ''}</span>
-    <span class="bflags">${c.discharge ? '<em class="dcpill" title="Discharged">DC</em>' : ''}${todo ? `<i title="Open to-dos">☐${todo}</i>` : ''}${notes ? `<i class="nt" title="Notes">⚠${notes}</i>` : ''}</span></button>`;
+    <span class="bflags">${c.discharge ? '<em class="dcpill" title="Discharged">DC</em>' : ''}${todo ? `<i title="Open to-dos">☐${todo}</i>` : ''}${notes ? `<i class="nt" title="Notes">⚠${notes}</i>` : ''}</span></button><button type="button" class="bmore" data-id="${c.id}" aria-label="More for ${esc(caseName(c))}">⋯</button></div>`;
 }
 function renderWard() {
   const rooms = S.ward.rooms;
@@ -919,12 +927,15 @@ function renderWard() {
     ${rooms.length ? rooms.map(r => {
       const n = Array.from({ length: r.beds }, (_, i) => bedCase(r.id, i + 1)).filter(Boolean).length;
       const rs = rowsOf(r); let k = 0;
-      const row = n => Array.from({ length: n }, () => bedHtml(r, ++k)).join('');
+      const row = n => {
+        const nos = Array.from({ length: n }, () => ++k), free = nos.filter(x => !bedCase(r.id, x));
+        return nos.map(x => bedHtml(r, x)).join('') + (free.length ? `<div class="bfree"><span>Empty</span>${free.map(x => `<button type="button" class="bed free" data-r="${r.id}" data-b="${x}" aria-label="Empty bed ${x}">${x}</button>`).join('')}</div>` : '');
+      };
       return `<details class="room" data-r="${r.id}"${openRooms[r.id] === false ? '' : ' open'}><summary><span><b>Room ${esc(r.no)}</b></span><span class="occ">${n}/${r.beds}</span></summary>
         <div class="rrows${rs.length > 1 ? ' two' : ''}">${rs.map((x, i) => `<div class="brow">${rs.length > 1 ? `<span class="rlab">Row ${i + 1}</span>` : ''}<div class="beds">${row(x)}</div></div>`).join('')}</div></details>`;
     }).join('') : '<div class="notice"><b>Set up your ward:</b> tap <b>+ Set up rooms</b> and say or type the layout, e.g. “Phòng 201 đến 205, mỗi phòng 6 giường chia 2 dãy”. Then tap a bed and speak, e.g. “Giường này có bệnh nhân mới, tên …, 68 tuổi”.</div>'}
     <button class="ghost" type="button" id="editrooms">${rooms.length ? 'Edit ward layout' : '+ Set up rooms'}</button>
-    ${S.ward.rooms.length ? '<p class="small muted" style="margin:0">Tip: touch and hold a patient to edit, archive or delete.</p>' : ''}
+    ${S.ward.rooms.length ? '<p class="small muted" style="margin:0">Tip: tap ⋯ (or touch and hold a patient) to edit, discharge, archive or delete.</p>' : ''}
 `;
   $app.querySelectorAll('details.room[data-r]').forEach(d => d.addEventListener('toggle', () => { openRooms[d.dataset.r] = d.open; try { localStorage.setItem(OPEN_KEY, JSON.stringify(openRooms)); } catch {} }));
   wireTabs();
@@ -938,6 +949,7 @@ function renderWard() {
     ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, cancel));
     b.addEventListener('contextmenu', e => { e.preventDefault(); cancel(); b.dataset.held = 1; quickEdit(c); });
   });
+  $app.querySelectorAll('.bmore').forEach(b => (b.onclick = () => { const c = caseById(b.dataset.id); if (c) quickEdit(c); }));
   document.getElementById('editrooms').onclick = () => go('layout');
 }
 /** Touch-and-hold a patient line on the Ward: edit name, age and sex in place (names are typed here, never dictated). */
@@ -1087,7 +1099,7 @@ function renderLayout() {
 function summaryHtml(c) {
   const pt = patientOf(c), e = egfr(pt), f = c.form || {}, loose = (c.segs || []).filter(x => x.text.trim() && (!c.meta || c.segs.indexOf(x) >= (c.meta.segCount || 0)));
   const who = [pt.gioi && (pt.gioi === 'nu' ? 'Female' : 'Male'), pt.tuoi && pt.tuoi + ' y', pt.can_nang && pt.can_nang + ' kg', e != null && `eGFR ${Math.round(e)}`].filter(Boolean).join(' · ');
-  const sec = (title, body, key) => `<section class="sx${body ? '' : ' blank'}"${key ? ` data-k="${key}"` : ''}><h4>${title}</h4>${body ? `<div lang="vi">${body}</div>` : '<div class="gap"></div>'}</section>`;
+  const sec = (title, body, key) => `<section class="sx${body ? '' : ' blank'}"${key ? ` data-k="${key}"` : ''}><h4>${title}</h4>${body ? `<div lang="vi">${body}</div>` : '<i class="gap"></i>'}</section>`;
   const txt = v => (v || '').trim() ? esc(v.trim()).replace(/\n/g, '<br>') : '';
   return `<div class="card sheet">
     <div class="sheet-h"><div><b>${esc(caseName(c))}</b><small>${esc(who) || '—'}</small></div>${tagsHtml(c)}</div>
@@ -1172,24 +1184,19 @@ function actionForm(a, i, cur) {
     ${a.type === 'clinical' ? `<label class="lbl">Topic<select data-f="topic">${TOPICS.map(([k, , l]) => `<option value="${k}"${a.topic === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
     ${['discharge', 'clinical', 'todo', 'note'].includes(a.type) ? `<textarea data-f="text" rows="2" placeholder="${a.type === 'discharge' ? 'Discharge note (optional)' : ''}">${esc(a.text)}</textarea>` : ''}</div>`;
 }
+const cmdDraft = {};
 function renderBed(rid, b) {
   const r = roomById(rid); if (!r || b > r.beds) return go('');
   let pending = null;
   const draw = () => {
     const cur = bedCase(rid, b), pt = cur && patientOf(cur);
-    $app.innerHTML = `<div class="row" style="justify-content:space-between"><button class="back" type="button" id="back">‹ Ward</button>${cur ? '<button class="back" type="button" id="tocmd">🎤 Command ↓</button>' : ''}</div>
+    $app.innerHTML = `<div class="row"><button class="back" type="button" id="back">‹ Ward</button></div>
       <h2>Room ${esc(r.no)} · Bed ${b}</h2>
       ${cur ? `${summaryHtml(cur)}
       <div class="row sheet-act"><button type="button" class="grow" id="open">${cur.form ? 'Edit summary →' : 'Open record →'}</button>${cur.discharge ? '' : '<button type="button" class="ghost" id="dc">Discharge</button>'}<button type="button" class="ghost" id="arch">Archive</button></div>` : `<div class="card bedpt"><p class="muted" style="margin:0">Empty bed.</p><button type="button" class="ghost" id="manual">Admit manually</button></div>`}
-      <div class="card cmd">
-        <b>Speak or type a command</b>
-        <textarea id="cmdtxt" rows="3" placeholder="“Giường này có bệnh nhân mới, tên Nguyễn Văn A, 68 tuổi, đái tháo đường” · “Bệnh nhân xuất viện hôm nay” · “Loét gót chân phải 2 cm, nhiễm trùng” · “Hôm nay cần làm siêu âm Doppler”"></textarea>
-        <div class="row">${canDictate() ? '<button type="button" class="ghost" id="cmdmic">🎤 Speak</button>' : ''}<button type="button" class="grow" id="cmdgo">Understand →</button></div>
-        <p class="small muted" style="margin:0">The AI reads the command and shows the changes for you to check before anything is saved. Names are replaced by [TÊN] before sending and put back on this device.</p>
-      </div>
-      <div id="cmdprev"></div>`;
+      <div id="cmdprev"></div>
+      <p class="small muted" style="margin:0">Command bar below: speak or type, e.g. “Bệnh nhân mới, 68 tuổi, đái tháo đường” · “Xuất viện hôm nay” · “Loét gót chân phải 2 cm” · “Cần làm siêu âm Doppler”. The AI shows the changes to check before anything is saved; names are replaced by [TÊN] before sending.</p>`;
     document.getElementById('back').onclick = () => go('');
-    document.getElementById('tocmd')?.addEventListener('click', () => { const t = document.getElementById('cmdtxt'); t.scrollIntoView({ block: 'center', behavior: 'smooth' }); t.focus({ preventScroll: true }); });
     if (cur) {
       document.getElementById('open').onclick = () => go('case/' + cur.id);
       $app.querySelectorAll('.sheet .sx[data-k]').forEach(x => (x.onclick = () => go(`case/${cur.id}/${cur.form ? 'review' : 'record'}`)));
@@ -1200,15 +1207,26 @@ function renderBed(rid, b) {
       $app.querySelectorAll('[data-dt]').forEach(x => (x.onclick = () => { cur.todos = cur.todos.filter(y => y.id !== x.dataset.dt); touch(cur); draw(); }));
       $app.querySelectorAll('[data-dn]').forEach(x => (x.onclick = () => { cur.notes = cur.notes.filter(y => y.id !== x.dataset.dn); touch(cur); draw(); }));
     } else document.getElementById('manual').onclick = () => { const n = newCase({ room: rid, bed: b }); save(); go('case/' + n.id + '/record'); };
-    const $t = document.getElementById('cmdtxt');
-    wireMic(document.getElementById('cmdmic'), $t);
-    document.getElementById('cmdgo').onclick = async () => {
-      const text = await micText($t); if (!text) return toast('Say or type a command first');
-      const busy = busyBox('The AI is reading the command…');
-      try { pending = await interpret(rid, b, text); pending.text = text; drawPreview(); }
-      catch (e) { toast(apiError(e)); } finally { busy.remove(); }
-    };
     if (pending) drawPreview();
+  };
+  // fixed command bar (kept across redraws; route() removes .dock when leaving the page)
+  document.querySelector('.dock')?.remove();
+  const bar = document.createElement('div');
+  bar.className = 'dock cmdbar';
+  bar.innerHTML = `<div class="cmdin"><textarea id="cmdtxt" rows="1" placeholder="Command for bed ${b}…" aria-label="Command for this bed"></textarea>${canDictate() ? '<button type="button" class="ghost" id="cmdmic">🎤</button>' : ''}<button type="button" id="cmdgo">Go</button></div>`;
+  document.body.append(bar);
+  const $t = bar.querySelector('#cmdtxt'), $mic = bar.querySelector('#cmdmic');
+  const key = rid + '/' + b, fit = () => { $t.style.height = 'auto'; $t.style.height = Math.min($t.scrollHeight + 2, 120) + 'px'; $t.style.overflowY = $t.scrollHeight > 118 ? 'auto' : 'hidden'; };
+  $t.value = cmdDraft[key] || ''; // a sync redraw must not lose a half-typed command
+  $t.addEventListener('input', () => { cmdDraft[key] = $t.value; fit(); });
+  fit();
+  wireMic($mic, $t, '🎤', '■');
+  bar.querySelector('#cmdgo').onclick = async () => {
+    const text = await micText($t); if ($mic) { $mic.classList.remove('on'); $mic.textContent = '🎤'; }
+    if (!text) return toast('Say or type a command first');
+    const busy = busyBox('The AI is reading the command…');
+    try { pending = await interpret(rid, b, text); pending.text = text; $t.value = ''; delete cmdDraft[key]; fit(); drawPreview(); }
+    catch (e) { toast(apiError(e)); } finally { busy.remove(); }
   };
   const drawPreview = () => {
     const box = document.getElementById('cmdprev'), cur = bedCase(rid, b);

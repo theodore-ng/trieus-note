@@ -2,6 +2,18 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.12.0 – 01/12/2026
+
+Rounds, giao diện iPhone (theo bản review):
+- **Thanh tab chuyển xuống đáy màn hình**, có biểu tượng, vùng chạm cao 54px: Ward · OR · Records · Utilities · Settings.
+- **Ward:**
+  - mỗi bệnh nhân có nút **⋯** ở cuối dòng, mở cùng khung với chạm giữ (sửa tên/tuổi/giới, Discharge, Archive, Delete). Delete được đẩy xa hơn khỏi Archive;
+  - giường trống gom thành một dòng số giường cuối mỗi dãy ("Empty 2 3"), chạm số để mở giường.
+- **Trang giường:**
+  - **thanh lệnh cố định ở đáy** (ô gõ tự giãn, 🎤, Go), luôn trong tầm tay, không phải cuộn xuống;
+  - lệnh gõ dở không mất khi app tự đồng bộ;
+  - các mục tóm tắt còn trống vẫn hiện nhưng chỉ chiếm một dòng mỗi mục.
+
 ## 3.11.1 – 01/12/2026
 
 Đợt sửa nhỏ theo bản review giao diện và hiệu năng:

@@ -18,6 +18,7 @@ Bác sĩ đọc thông tin ca bệnh thành từng đoạn (không cần theo th
 - Ca đang nằm giường không bị tự xóa sau N ngày; chỉ ca đã lưu trữ hoặc không có giường.
 - Biểu tượng AI / Google kiểu icon app cùng hàng tên app (`Cred`; viền xanh = được, viền đỏ = chưa); nút lịch mổ → Calendar nằm trong tab OR: AI kiểm tra khóa Groq bằng `GET /models` (không tốn token; nhớ trong sessionStorage `rounds_ck` theo khóa + model); Google xanh khi có token còn hạn (sessionStorage `rounds_gtok`).
 
+- **Giao diện (3.12.0)**: thanh tab `nav.apptabs` cố định ở đáy (biểu tượng `TAB_ICON`); Ward: dòng BN `.bedrow` = nút giường + nút ⋯ (`quickEdit`), giường trống gom thành chip `.bfree`; trang giường: thanh lệnh `.dock.cmdbar` cố định ở đáy (route() xóa `.dock` khi rời trang; lệnh gõ dở giữ ở `cmdDraft`); mục tóm tắt trống `.sx.blank` một dòng.
 - **Tab OR (từ 3.11.0)**: thẻ tổng kết số ca mạch máu theo nhóm (ca tim đếm riêng, không tính), rồi mỗi nhóm một khối; mỗi ca chỉ hiện họ tên · tuổi · phòng mổ/thứ tự và tên phẫu thuật tiếng Anh, chạm để xem Dx tiếng Anh + bản tiếng Việt. Nhóm (`ORS.CATS`, xếp từ phức tạp đến đơn giản; Major / Intermediate / Minor): aorta_open, aorta_endo, carotid, pad_open, acute, tumor, pad_endo, deep_vein, amputation, other, access, varicose, cardiac (gồm cả thay ĐMC lên / quai có tuần hoàn ngoài cơ thể). AI Groq trả `cat`; không có AI thì `ORS.category()` theo từ khóa. Nhóm `group` cũ vẫn dùng cho sự kiện Calendar.
 
 ## Cách dùng

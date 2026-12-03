@@ -900,23 +900,22 @@ function orDayHtml(hit) {
   const vasc = ORS.CATS.filter(([id]) => id !== 'cardiac' && n(id)), nC = n('cardiac');
   const rooms = new Set(hit.ops.map(o => o.room)).size;
   const caseLi = op => `<li><p class="orname">${op.name ? `<b>${esc(op.name)}</b>` : `<b class="muted">${'name' in op ? 'No name in the sheet' : 'Name: tap Reload from Gmail'}</b>`}${op.age ? `<small>${esc(op.age)} y</small>` : ''}<span class="orwhere">OR ${esc(op.room || '?')}${op.position ? ` · #${op.position}` : ''}</span></p>
-    <p class="orop"${op.en ? '' : ' lang="vi"'}>${esc(op.en || op.procedure || '(procedure not specified)')}</p>
-    <div class="orvi" hidden>${op.dx_en ? `<p><i>Dx</i>${esc(op.dx_en)}</p>` : ''}${op.diagnosis ? `<p lang="vi"><i>CĐ</i>${esc(op.diagnosis)}</p>` : ''}${op.procedure && op.en ? `<p lang="vi"><i>PT</i>${esc(op.procedure)}</p>` : ''}${op.position && op.count ? `<p><i>OR</i>${esc(op.room || '?')}: case ${op.position} of ${op.count} (all departments)</p>` : ''}</div>${priorHtml(op)}</li>`;
+    <p class="orop"${op.en ? '' : ' lang="vi"'}>${esc(op.en || op.procedure || '(procedure not specified)')}</p>${priorHtml(op)}
+    <div class="orvi" hidden>${op.dx_en ? `<p><i>Dx</i>${esc(op.dx_en)}</p>` : ''}${op.diagnosis ? `<p lang="vi"><i>CĐ</i>${esc(op.diagnosis)}</p>` : ''}${op.procedure && op.en ? `<p lang="vi"><i>PT</i>${esc(op.procedure)}</p>` : ''}${op.position && op.count ? `<p><i>OR</i>${esc(op.room || '?')}: case ${op.position} of ${op.count} (all departments)</p>` : ''}</div></li>`;
   const sortOps = l => l.sort((a, b) => String(a.room).localeCompare(String(b.room), 'vi', { numeric: true }) || (a.position ?? 99) - (b.position ?? 99));
   const grp = ([id, lab, tier]) => `<section class="card orgrp"><header><b>${esc(lab)}</b><small>${tier ? tier + ' · ' : ''}${n(id)}</small></header><ol>${sortOps(by.get(id)).map(caseLi).join('')}</ol></section>`;
   return `<div class="orday">${vasc.map(grp).join('')}
     ${nC ? `<details class="card orgrp orcard"><summary><b>Cardiac surgery</b><small>${nC}</small></summary><ol>${sortOps(by.get('cardiac')).map(caseLi).join('')}</ol></details>` : ''}</div>
     <p class="small muted" style="margin:0">${plural(hit.ops.length, 'case')} · ${plural(rooms, 'OR')} · loaded ${fmtTime(hit.at)} · ${hit.ai ? 'grouped and translated by AI' : 'grouped by keywords'} — tap a case for the diagnosis and the Vietnamese original</p>${hit.ops.some(op => !('name' in op)) ? '<p class="notice small">This list was saved by an older version without patient names: tap <b>Reload from Gmail</b>.</p>' : hit.headers ? `<p class="notice small">No patient-name column found. Column titles in this sheet: <b>${esc(hit.headers.join(' | '))}</b> — send these to update the app.</p>` : ''}${hit.aiError ? `<p class="flag">AI could not translate this list (${esc(hit.aiError)}), so the Vietnamese original is shown. Tap Reload from Gmail to try again.</p>` : ''}`;
 }
-// Not first in its OR: a collapsed "After N cases: …" line; open it for each earlier case (order, time when the sheet has one, operation, department).
+// Not first in its OR: one short line "After N cases: …" summarising the earlier operations in that OR.
 function priorHtml(op) {
   const l = op.prior || [];
   if (!l.length) return '';
   const label = p => p.en || p.procedure || 'operation not specified';
   const n = new Map(); l.forEach(p => n.set(label(p), (n.get(label(p)) || 0) + 1));
   const sum = [...n].map(([k, c]) => `${k}${c > 1 ? ` ×${c}` : ''}`).join(', ');
-  return `<details class="orprior"><summary>After ${plural(l.length, 'case')}: <span${l.some(p => !p.en) ? ' lang="vi"' : ''}>${esc(sum)}</span></summary>
-    ${l.map((p, j) => `<p><i>#${j + 1}</i><span>${p.time ? `<b>${esc(p.time)}</b> · ` : ''}<span${p.en ? '' : ' lang="vi"'}>${esc(label(p))}</span>${p.dept ? ` <small lang="vi">${esc(p.dept)}</small>` : ''}</span></p>`).join('')}</details>`;
+  return `<p class="orprior"><b>After ${plural(l.length, 'case')}:</b> <span${l.some(p => !p.en) ? ' lang="vi"' : ''}>${esc(sum)}</span></p>`;
 }
 const dayCount = hit => { const v = hit.ops.filter(op => orCat(op) !== 'cardiac').length, c = hit.ops.length - v; return `${plural(v, 'vascular case')}${c ? ` · ${c} cardiac` : ''}`; };
 function renderOR() {
@@ -941,7 +940,7 @@ function renderOR() {
     </div>
     <p class="small muted" style="margin:0">Read from the “lịch mổ” emails in your Gmail (Pt tim cases only). Patient names stay on this device: only the diagnosis and operation text (names removed) go to the AI, and Calendar events have no names. Lists are kept on this device for 7 days; the Statistics tab keeps only case counts.</p>`;
   document.getElementById('orsync').onclick = orButton; orBtnState();
-  box.querySelectorAll('.orgrp li').forEach(li => { const v = li.querySelector('.orvi'); if (v.childElementCount) li.onclick = e => { if (!e.target.closest('.orprior')) v.hidden = !v.hidden; }; });
+  box.querySelectorAll('.orgrp li').forEach(li => { const v = li.querySelector('.orvi'); if (v.childElementCount) li.onclick = () => (v.hidden = !v.hidden); });
   document.getElementById('orload').onclick = () => googleSignIn(err => (err ? (document.getElementById('orday-' + days[0].date).innerHTML = `<p class="flag">${esc(err)}</p>`) : days.reduce((p, x) => p.then(() => orFetch(x.date)), Promise.resolve())));
   days.forEach(({ date }) => { if (!orCache[date] && gOk()) orFetch(date); else if (orCache[date]) orReEnrich(date); });
 }

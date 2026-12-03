@@ -2,6 +2,9 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.15.3 – 03/12/2026
+- Rounds › OR: phần các ca trước trong phòng chỉ còn một dòng tóm tắt "After N cases: …" ngay dưới tên phẫu thuật, bỏ khối bấm mở danh sách từng ca (người dùng chỉ cần tóm tắt gọn).
+
 ## 3.15.2 – 03/12/2026
 - Rounds › OR › Schedule: ca không phải ca đầu trong phòng mổ có dòng thu gọn "After N cases: …" tóm tắt các ca mổ trước đó cùng phòng (mọi khoa, vd "thyroid tumour RFA ×2"); mở ra xem từng ca: thứ tự, giờ (khi file lịch có cột GIỜ / THỜI GIAN), tên phẫu thuật, khoa. Tên phẫu thuật ngắn tiếng Anh do AI viết (gọi riêng, có cache; lỗi thì giữ tiếng Việt); họ tên bệnh nhân của các ca trước không được lưu và không gửi AI. Danh sách đã lưu từ bản cũ cần bấm Reload from Gmail để có phần này.
 

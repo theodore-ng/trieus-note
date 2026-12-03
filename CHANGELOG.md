@@ -2,6 +2,9 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.19.2 – 03/12/2026
+- Procedure Catalog: ô "AI" nằm sát cuối khung tìm kiếm, nút xóa × đứng ngay trước nó.
+
 ## 3.19.1 – 03/12/2026
 - Procedure Catalog: ô AI assist gọn lại thành ô vuông nhỏ chữ "AI" trong ô tìm kiếm — nền trắng khi tắt, nền xanh dương khi bật; ô tìm kiếm rộng ra lại (ô tick vẫn dùng được bằng bàn phím, có nhãn cho trình đọc màn hình).
 

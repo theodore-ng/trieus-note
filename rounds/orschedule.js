@@ -17,7 +17,8 @@ const ORS = (() => {
   const AGE_HEAD = /^(tuổi|năm sinh|ns|ngày sinh|ngày tháng năm sinh)$|^tuổi(\s|$)|năm\s*sinh|^nam\s*\/?\s*nữ.*tuổi/;
   // operating date in the subject: "NGÀY 18.05.2026" (original format); since 3.14.3 also "Ngày 3/12/2026", "NGAY 03-12-26",
   // spaces around the separators, or (fallback) the first d/m/y date anywhere in the subject
-  const DATE_RE = /ng[aàáạảã]y\s*:?\s*(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{4}|\d{2})(?!\d)/i;
+  const TIME_HEAD = /^(giờ|thời gian|tg)(\s|$)|giờ\s*(mổ|vào|bắt đầu|dự kiến)|thời gian\s*(mổ|dự kiến|bắt đầu)/;
+  const DATE_RE =/ng[aàáạảã]y\s*:?\s*(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{4}|\d{2})(?!\d)/i;
   const ANY_DATE_RE = /(?<!\d)(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{4}|\d{2})(?!\d)/;
 
   // ---- grouping + translation (same as subspecialty.py) ----
@@ -110,6 +111,7 @@ const ORS = (() => {
     const col = Object.fromEntries(Object.entries(COLS).map(([k, n]) => [k, head.indexOf(n.toLowerCase())]));
     if (col.dept < 0) throw new Error("KHOA column not found");
     col.name = head.findIndex(isNameHead); col.age = head.findIndex(h => AGE_HEAD.test(h));
+    col.time = head.findIndex(h => TIME_HEAD.test(h)); // optional: start time / duration column, if the sheet has one
     const data = rows.slice(hi + 1).map((r, i) => ({ i, get: k => (col[k] >= 0 ? norm((r || [])[col[k]]) : "") }));
     // order within an OR is computed over the WHOLE sheet (departments share ORs), before filtering by department
     const pos = new Map(), byRoom = new Map();
@@ -119,10 +121,15 @@ const ORS = (() => {
       list.sort((a, b) => { const x = sortKey(a), y = sortKey(b); return x[0] - y[0] || x[1] - y[1]; });
       list.forEach((d, j) => pos.set(d.i, [j + 1, list.length]));
     }
+    // the cases before this one in the same OR (any department): department, operation, time — never the patient's name
+    const hideName = (t, n) => (n && t.includes(n) ? t.split(n).join("[ẩn]") : t);
+    const priorOf = d => (byRoom.get(d.get("room")) || []).slice(0, Math.max(0, (pos.get(d.i)?.[0] ?? 1) - 1)).map(p => ({
+      dept: p.get("dept"), procedure: hideName(p.get("procedure") || p.get("diagnosis"), p.get("name")), time: p.get("time"),
+    }));
     const out = data.filter(d => d.get("dept").toLowerCase().includes(DEPARTMENT)).map(d => ({
       order: d.get("order"), room: d.get("room"), diagnosis: d.get("diagnosis"), procedure: d.get("procedure"),
-      name: d.get("name"), age: ageOf(d.get("age")),
-      position: pos.get(d.i)?.[0] ?? null, count: pos.get(d.i)?.[1] ?? null,
+      name: d.get("name"), age: ageOf(d.get("age")), time: d.get("time"),
+      position: pos.get(d.i)?.[0] ?? null, count: pos.get(d.i)?.[1] ?? null, prior: priorOf(d),
     }));
     if (col.name < 0) out.headers = head.filter(Boolean); // column titles only, shown so the user can report the right one
     return out;

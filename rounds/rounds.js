@@ -976,7 +976,8 @@ function renderOR() {
   if (orView === 'stats') return renderORStats(box);
   // tomorrow first, then today
   const days = [1, 0].map(k => { const d = new Date(); d.setDate(d.getDate() + k); return { k, d, date: ymd(d) }; });
-  box.innerHTML = days.map(({ k, d, date }) => { const hit = orCache[date]; return `<section class="orsec">
+  // 3.16.1: Tomorrow is shown only once its schedule is loaded (no "not loaded / no email yet" box); it is still fetched in the background
+  box.innerHTML = days.filter(({ k, date }) => !k || orCache[date]).map(({ k, d, date }) => { const hit = orCache[date]; return `<section class="orsec">
       <h2 class="orsec-h"><span>${k ? 'Tomorrow' : 'Today'}</span><small>${esc(d.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: '2-digit' }))}${hit ? ' · ' + dayCount(hit) : ''}</small></h2>
       <div id="orday-${date}">${hit ? orDayHtml(hit) : '<p class="empty">Not loaded yet.</p>'}</div></section>`; }).join('') + `
     <button type="button" class="ghost" id="orload">Reload from Gmail</button>
@@ -989,7 +990,7 @@ function renderOR() {
   document.getElementById('orsync').onclick = orButton; orBtnState();
   box.querySelectorAll('details.orgrp').forEach(d => d.addEventListener('toggle', () => (orGrpState[d.dataset.cat] = d.open)));
   box.querySelectorAll('.orgrp li').forEach(li => { const v = li.querySelector('.orvi'); if (v.childElementCount) li.onclick = () => (v.hidden = !v.hidden); });
-  document.getElementById('orload').onclick = () => googleSignIn(err => (err ? (document.getElementById('orday-' + days[0].date).innerHTML = `<p class="flag">${esc(err)}</p>`) : days.reduce((p, x) => p.then(() => orFetch(x.date)), Promise.resolve())));
+  document.getElementById('orload').onclick = () => googleSignIn(err => (err ? (document.getElementById('orday-' + days[1].date).innerHTML =`<p class="flag">${esc(err)}</p>`) : days.reduce((p, x) => p.then(() => orFetch(x.date)), Promise.resolve())));
   days.forEach(({ date }) => { if (!orCache[date] && gOk()) orFetch(date); else if (orCache[date]) orReEnrich(date); });
 }
 const orBusy = new Set(); // dates being fetched (a re-render must not start a second fetch for the same day)

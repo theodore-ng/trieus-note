@@ -2,6 +2,9 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.16.2 – 03/12/2026
+- Rounds › OR › Schedule: mục Tomorrow chỉ hiện khi đã có lịch mổ ngày mai; chưa có email lịch thì ẩn hẳn (vẫn tự kiểm tra Gmail ở nền, có lịch thì hiện ra).
+
 ## 3.16.1 – 03/12/2026
 - Rounds › OR: dòng tóm tắt các ca trước chữ nhỏ, in nghiêng, nằm trên nền màu của nhóm, có vạch đứt ngăn với danh sách ca trong ngày.
 - Đăng nhập Google của Rounds được giữ khi đóng/mở lại app hoặc khi có bản mới (lưu ở localStorage thay vì sessionStorage), trong thời hạn token của Google (1 giờ); đăng xuất Trieu's Note thì xóa luôn token này.

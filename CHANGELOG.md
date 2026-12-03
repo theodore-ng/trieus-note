@@ -2,6 +2,10 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.18.0 – 03/12/2026
+- Procedure Catalog: nút **Hỏi AI** trong ô tìm kiếm — gõ câu hỏi tự nhiên (vd "mổ bắc cầu mạch máu chân có bảo hiểm", "thủ thuật laser tĩnh mạch dưới 5 triệu"). AI Groq chuyển câu hỏi thành bộ lọc (cụm từ tên kỹ thuật kèm từ đồng nghĩa, phẫu thuật/thủ thuật, chuyên khoa, phân loại TT50, tuyến, BHYT, khoảng giá TT13), trang lọc trên máy rồi AI chọn và xếp các kỹ thuật thật sự phù hợp; có link xem cả danh sách khớp bộ lọc. Chỉ gửi câu hỏi, tên chuyên khoa và tên các kỹ thuật trong danh sách rút gọn.
+- Nút chỉ hiện khi máy đã có khóa Groq lưu trong Rounds (cùng trang web); lỗi AI thì tự quay về tìm thường.
+
 ## 3.17.0 – 03/12/2026
 - Rounds › OR › Statistics: thống kê lưu vào tài khoản (dòng `__orstats` của Supabase, chỉ số ca theo nhóm mỗi ngày — không tên, không chẩn đoán), nên mọi máy đã đăng nhập thấy ngay lịch sử, không phải tải lại từ Gmail trên điện thoại. Gộp theo ngày: ngày do AI phân nhóm thắng ngày phân nhóm theo từ khóa.
 - Settings › Data: nút **Import OR statistics (.json)** để nạp thống kê lịch sử được tính sẵn trên máy tính (script riêng ngoài repo đọc Gmail chỉ-đọc + Excel, phân nhóm sẵn); chỉ nhận ngày và nhóm hợp lệ.

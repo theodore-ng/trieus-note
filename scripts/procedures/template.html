@@ -49,6 +49,12 @@ select.on { border-color: var(--ink); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { font: 600 13px var(--sans); color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 2px; padding: 0 14px; height: 36px; cursor: pointer; }
 .chip[aria-pressed="true"] { color: var(--surface); background: var(--ink); border-color: var(--ink); }
+.search .aibtn { right: 40px; width: auto; height: 30px; padding: 0 10px; font: 600 13px var(--sans); color: var(--surface); background: var(--accent); }
+.search .aibtn:disabled { opacity: .6; cursor: wait; }
+.search.ai input { padding-right: 116px; }
+.aiexp { display: block; width: 100%; color: var(--muted); }
+.aiexp i { font-style: normal; font-weight: 700; color: var(--accent); }
+.aiexp button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
 button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 main .wrap { padding-block: 14px 40px; display: grid; gap: 10px; }
@@ -229,6 +235,7 @@ dd.mono { font-family: var(--mono); font-size: 12.5px; }
     <div class="search">
       <input id="q" type="search" placeholder="Tìm tên hoặc mã kỹ thuật" autocomplete="off" enterkeyhint="search" aria-label="Tìm tên hoặc mã kỹ thuật" aria-keyshortcuts="/">
       <button id="clear" type="button" aria-label="Xóa từ khóa" hidden>×</button>
+      <button id="aibtn" class="aibtn" type="button" hidden title="Gõ câu hỏi tự nhiên vào ô tìm kiếm rồi bấm (dùng khóa Groq của Rounds)">Hỏi AI</button>
     </div>
     <div class="filters">
       <div class="chips" id="kind" role="group" aria-label="Loại">
@@ -514,6 +521,95 @@ function renderMore() {
   $more.hidden = left <= 0;
   $more.textContent = `Xem thêm ${Math.min(PAGE, left)} (còn ${left.toLocaleString('vi-VN')})`;
 }
+
+// ---- natural-language search (3.18.0): Groq turns the question into filters, the catalogue is filtered here, then Groq picks
+// and orders the matching techniques from the shortlist. Only the question, the chapter names and the shortlist names are sent;
+// uses the Groq key saved by Rounds on this device (same origin), so the button only shows when that key exists.
+const AI_CFG = (() => { try { return JSON.parse(localStorage.getItem('trieusnote_ttba_cfg')) || {}; } catch { return {}; } })();
+const $ai = document.getElementById('aibtn');
+$ai.hidden = !AI_CFG.groqKey; $q.parentNode.classList.toggle('ai', !$ai.hidden);
+const LOAI_IDS = ['PDB', 'P1', 'P2', 'P3', 'TDB', 'T1', 'T2', 'T3'];
+async function groq(name, system, content, schema) {
+  const body = { model: AI_CFG.model || 'openai/gpt-oss-120b', temperature: 0.2, max_completion_tokens: 2500, reasoning_effort: 'low',
+    messages: [{ role: 'system', content: system }, { role: 'user', content }], response_format: { type: 'json_schema', json_schema: { name, strict: true, schema } } };
+  let res;
+  if (window.__PROC_AI_MOCK__) res = await window.__PROC_AI_MOCK__(body); // tests only
+  else {
+    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + AI_CFG.groqKey }, body: JSON.stringify(body) });
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error?.message || ''; } catch {} throw new Error(r.status === 429 ? 'Hết lượt miễn phí trong phút này, thử lại sau ít phút' : r.status === 401 ? 'Khóa Groq sai hoặc đã bị thu hồi (sửa ở Rounds › Settings)' : m || 'HTTP ' + r.status); }
+    res = await r.json();
+  }
+  const txt = res.choices?.[0]?.message?.content;
+  if (!txt) throw new Error('AI không trả kết quả');
+  return JSON.parse(txt);
+}
+const AI_FILTER = { type: 'object', additionalProperties: false, required: ['explain', 'phrases', 'kind', 'chaps', 'loai', 'tuyen', 'bhyt', 'price_min', 'price_max'], properties: {
+  explain: { type: 'string' }, phrases: { type: 'array', items: { type: 'string' } }, kind: { type: 'string', enum: ['', 'P', 'T'] },
+  chaps: { type: 'array', items: { type: 'integer' } }, loai: { type: 'array', items: { type: 'string', enum: LOAI_IDS } },
+  tuyen: { type: 'array', items: { type: 'string', enum: ['A', 'B', 'C', 'D'] } }, bhyt: { type: 'string', enum: ['any', 'yes', 'no'] },
+  price_min: { type: 'integer' }, price_max: { type: 'integer' } } };
+const AI_PICK = { type: 'object', additionalProperties: false, required: ['pick'], properties: { pick: { type: 'array', items: { type: 'integer' } } } };
+const aiSys = () => `Bạn giúp tra cứu danh mục kỹ thuật y tế Việt Nam (QĐ 7603, giá BHYT TT13; ${R.length} kỹ thuật). Người dùng hỏi bằng ngôn ngữ tự nhiên (tiếng Việt hoặc tiếng Anh). Trả về bộ lọc:
+- phrases: 1–8 cụm từ tiếng Việt CÓ DẤU như cách viết trong tên kỹ thuật chính thức (vd "bắc cầu động mạch", "nong động mạch", "đặt stent", "laser nội tĩnh mạch", "cắt tĩnh mạch hiển"), gồm từ đồng nghĩa / cách gọi khác để không bỏ sót; mỗi cụm 1–4 từ; kỹ thuật khớp khi tên chứa đủ các từ của ít nhất một cụm. Thuật ngữ tiếng Anh hay viết tắt (EVAR, PTA, AVF…) đổi sang tên tiếng Việt tương ứng, có thể giữ thêm viết tắt nếu tên chính thức hay dùng. Để [] nếu câu hỏi chỉ lọc theo loại/chuyên khoa/giá.
+- kind: "P" phẫu thuật, "T" thủ thuật, "" nếu không nói.
+- chaps: chỉ số chuyên khoa (danh sách dưới) nếu người dùng nói rõ chuyên khoa; nếu không, [].
+- loai: phân loại TT50 nếu được nói (PDB = phẫu thuật đặc biệt, P1–P3 = loại I–III; TDB, T1–T3 cho thủ thuật); nếu không, [].
+- tuyen: tuyến kỹ thuật A trung ương, B tỉnh, C huyện, D xã nếu được nói; nếu không, [].
+- bhyt: "yes" nếu hỏi có BHYT / có giá BHYT, "no" nếu ngoài BHYT, "any" nếu không nói.
+- price_min, price_max: khoảng giá BHYT TT13 (đồng) nếu được nói (vd "dưới 5 triệu" → price_max 5000000); 0 nếu không.
+- explain: một câu tiếng Việt ngắn tóm tắt bạn hiểu câu hỏi thế nào.
+Chuyên khoa: ${D.chaps.map((c, i) => `${i}=${chapLabel(c)}`).join('; ')}`;
+function aiHits(f) {
+  const groups = f.phrases.map(p => fold(p.trim()).split(/\s+/).filter(Boolean)).filter(g => g.length);
+  const hits = [], score = new Map();
+  for (let i = 0; i < R.length; i++) {
+    const r = R[i];
+    if (f.kind && kindOf(r[F.loai]) !== f.kind) continue;
+    if (f.chaps.length && !f.chaps.includes(r[F.chap])) continue;
+    if (f.loai.length && !f.loai.includes(r[F.loai])) continue;
+    if (f.tuyen.length && !f.tuyen.includes(r[F.tuyen])) continue;
+    if (f.bhyt !== 'any' && bh(r).has !== (f.bhyt === 'yes')) continue;
+    if (f.price_min && !(r[F.g13] >= f.price_min)) continue;
+    if (f.price_max && !(r[F.g13] > 0 && r[F.g13] <= f.price_max)) continue;
+    const n = groups.filter(g => g.every(t => IDX[i].includes(t))).length;
+    if (groups.length && !n) continue;
+    hits.push(i); score.set(i, n);
+  }
+  hits.sort((a, b) => score.get(b) - score.get(a) || a - b);
+  return { hits, terms: [...new Set(groups.flat())] };
+}
+async function aiSearch() {
+  const q = $q.value.trim();
+  if (!q) { $q.focus(); $q.placeholder = 'Hỏi tự nhiên, vd: phẫu thuật bắc cầu động mạch chi dưới có BHYT'; return; }
+  $ai.disabled = true; $intro.hidden = true; $count.hidden = false; $list.innerHTML = ''; $more.hidden = true;
+  $count.innerHTML = '<span class="aiexp">AI đang hiểu câu hỏi…</span>';
+  try {
+    const f = await groq('proc_filter', aiSys(), q, AI_FILTER);
+    const { hits, terms } = aiHits(f);
+    let picked = hits;
+    if (hits.length > 1) {
+      $count.innerHTML = `<span class="aiexp">AI đang chọn trong ${hits.length.toLocaleString('vi-VN')} kỹ thuật khớp bộ lọc…</span>`;
+      const cand = hits.slice(0, 120);
+      const r = await groq('proc_pick', 'Từ danh sách kỹ thuật (i = chỉ số, n = tên, l = phân loại), chọn những kỹ thuật thật sự đúng với câu hỏi của người dùng, xếp phù hợp nhất trước. Bỏ những kỹ thuật chỉ trùng chữ mà khác nội dung. Chỉ trả chỉ số có trong danh sách; trả [] nếu không có kỹ thuật nào đúng.',
+        JSON.stringify({ question: q, items: cand.map(i => ({ i, n: R[i][F.ten].slice(0, 160), l: R[i][F.loai] })) }), AI_PICK);
+      const ok = new Set(cand), p = [...new Set(r.pick)].filter(i => ok.has(i));
+      if (p.length) picked = p;
+    }
+    st.ai = { q, f, all: hits }; st.hits = picked; st.terms = terms; st.shown = 0; $list.innerHTML = '';
+    aiCount(picked.length < hits.length);
+    if (!picked.length) $list.innerHTML = '<div class="empty">AI không tìm thấy kỹ thuật phù hợp. Thử hỏi cách khác hoặc gõ một phần tên kỹ thuật.</div>';
+    renderMore();
+  } catch (e) {
+    st.q = q; search(); // fall back to the plain search for the same text
+    $count.hidden = false; $count.insertAdjacentHTML('afterbegin', `<span class="aiexp">Không dùng được AI: ${esc(e.message)}.</span>`);
+  } finally { $ai.disabled = false; }
+}
+function aiCount(narrowed) {
+  const a = st.ai;
+  $count.innerHTML = `<span><b>${st.hits.length.toLocaleString('vi-VN')}</b> kỹ thuật phù hợp</span><span class="aiexp"><i>AI:</i> ${esc(a.f.explain)}${narrowed ? ` · <button type="button" id="aiall">Xem cả ${a.all.length.toLocaleString('vi-VN')} kỹ thuật khớp bộ lọc</button>` : ''}</span>`;
+  document.getElementById('aiall')?.addEventListener('click', () => { st.hits = a.all; st.shown = 0; $list.innerHTML = ''; aiCount(false); renderMore(); });
+}
+$ai.addEventListener('click', aiSearch);
 
 let tm;
 $q.addEventListener('input', () => { $clear.hidden = !$q.value; clearTimeout(tm); tm = setTimeout(() => { st.q = $q.value; search(); }, 150); });

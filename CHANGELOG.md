@@ -2,6 +2,12 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.16.0 – 03/12/2026
+- Rounds › OR › Schedule: mỗi nhóm có màu theo mức độ (Major teal · Intermediate vàng đất · Minor xanh lam · Cardiac tím; vạch màu bên trái, đầu nhóm tô nhạt) và thu gọn được (bấm đầu nhóm; nhớ trong phiên; Cardiac mặc định đóng). Biểu đồ Statistics dùng cùng ba màu.
+- Tóm tắt các ca trước chỉ còn ở nhóm Minor, hiện một lần dưới đầu nhóm, mỗi phòng một dòng ("OR 2 · after 2 cases: thyroid tumour RFA ×2", tính trước ca đầu tiên của nhóm trong phòng đó); AI chỉ dịch các ca được hiện.
+- Thay đoạn động mạch chủ lên / quai / gốc (Bentall, vòi voi…) luôn tính là ca tim, kể cả danh sách đã được AI phân nhóm trước đó.
+- Statistics: khi có khóa Groq, nút Load tải lại các ngày đang phân nhóm theo từ khóa và cho AI phân nhóm lại (chỉ gửi chẩn đoán + tên phẫu thuật đã che tên, mỗi lần 40 mục, tự chờ khi chạm giới hạn gói miễn phí; dừng giữa chừng thì bấm lại để làm tiếp).
+
 ## 3.15.3 – 03/12/2026
 - Rounds › OR: phần các ca trước trong phòng chỉ còn một dòng tóm tắt "After N cases: …" ngay dưới tên phẫu thuật, bỏ khối bấm mở danh sách từng ca (người dùng chỉ cần tóm tắt gọn).
 

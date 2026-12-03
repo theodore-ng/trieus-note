@@ -785,6 +785,21 @@ async function orRun() {
 // Only diagnosis / procedure text is sent (the sheet's name column is never read; names are masked anyway). Results are cached per text.
 const OR_AI_KEY = 'trieusnote_ttba_orai';
 let orAiCache = {}; try { orAiCache = JSON.parse(localStorage.getItem(OR_AI_KEY)) || {}; } catch {}
+// the clinical categories (shared by the day list and the history regrouping); ascending aorta / arch is always cardiac (user, 03/12/2026)
+const OR_CAT_TEXT = `- cat: the clinical category for the OR overview, exactly one of
+  aorta_open (open abdominal / descending thoracic aortic repair, aorto-iliac / aorto-femoral bypass),
+  aorta_endo (EVAR, TEVAR, other aortic stent grafts),
+  carotid (carotid endarterectomy / stenting, carotid, vertebral, subclavian or neck / skull-base bypass),
+  pad_open (open surgery for limb arterial disease: bypass, endarterectomy, patch angioplasty, hybrid),
+  acute (acute limb ischaemia, embolectomy / thrombectomy of arteries, vascular trauma, pseudoaneurysm repair),
+  tumor (carotid body tumour, vascular malformation, haemangioma),
+  pad_endo (angioplasty / stenting of limb or iliac arteries),
+  deep_vein (DVT thrombectomy / thrombolysis, IVC filter, iliac / caval venous stenting),
+  amputation (amputation, debridement, wound surgery),
+  access (AV fistula or graft for dialysis, revision, dialysis / tunnelled catheter),
+  varicose (varicose veins, superficial venous insufficiency: EVLA, RFA, stripping, phlebectomy, sclerotherapy),
+  cardiac (heart surgery: CABG, valves, cardiac tumours, congenital; ALWAYS cardiac for any operation on the ascending aorta or aortic arch, e.g. ascending aorta / hemiarch / total arch replacement, Bentall, aortic root, frozen elephant trunk),
+  other (any other vascular operation).`;
 const OR_AI_SYSTEM = `You read entries from a Vietnamese operating-room list of a cardiovascular and vascular surgery department.
 Each item has an index i, the Vietnamese diagnosis "dx" and the planned operation "proc" (either may be empty).
 For every item return:
@@ -798,20 +813,7 @@ For every item return:
   Venous (varicose veins, chronic venous insufficiency, venous ablation / EVLA, DVT),
   Vascular Access (AV fistula or graft for dialysis, dialysis catheter),
   Other (anything else).
-- cat: the clinical category for the OR overview, exactly one of
-  aorta_open (open abdominal / descending thoracic aortic repair, aorto-iliac / aorto-femoral bypass),
-  aorta_endo (EVAR, TEVAR, other aortic stent grafts),
-  carotid (carotid endarterectomy / stenting, carotid, vertebral, subclavian or neck / skull-base bypass),
-  pad_open (open surgery for limb arterial disease: bypass, endarterectomy, patch angioplasty, hybrid),
-  acute (acute limb ischaemia, embolectomy / thrombectomy of arteries, vascular trauma, pseudoaneurysm repair),
-  tumor (carotid body tumour, vascular malformation, haemangioma),
-  pad_endo (angioplasty / stenting of limb or iliac arteries),
-  deep_vein (DVT thrombectomy / thrombolysis, IVC filter, iliac / caval venous stenting),
-  amputation (amputation, debridement, wound surgery),
-  access (AV fistula or graft for dialysis, revision, dialysis / tunnelled catheter),
-  varicose (varicose veins, superficial venous insufficiency: EVLA, RFA, stripping, phlebectomy, sclerotherapy),
-  cardiac (heart surgery: CABG, valves, cardiac tumours, congenital, and ascending aorta / arch replacement on cardiopulmonary bypass),
-  other (any other vascular operation).
+${OR_CAT_TEXT}
 - dx_en: the diagnosis as a concise standard English clinical term, as it would appear on a vascular surgery problem list (e.g. "Chronic limb-threatening ischemia, right leg", "Infrarenal abdominal aortic aneurysm (6 cm)"). Keep side, artery / segment, grade or class (Rutherford, Fontaine, CEAP), size and symptoms when stated; use standard abbreviations only where usual. Do not add anything that is not stated. If dx is empty, return "".
 - en: the operation as a concise standard English surgical term, as a surgeon would write it on an OR list (e.g. "Right femoral-popliteal bypass with PTFE graft", "Left carotid endarterectomy", "EVAR"). Keep side (left / right), level, approach and graft type when stated. Do not add anything that is not stated. If proc is empty, return "".
 Patient names are never included; ignore any placeholder such as [ẩn].
@@ -822,17 +824,45 @@ const OR_AI_SCHEMA = { type: 'object', properties: { items: { type: 'array', ite
 const orKey = op => `${op.diagnosis || ''}␟${op.procedure || ''}`.normalize('NFC').toLowerCase();
 /** enrich() for orschedule.js: one Groq call for the texts not cached yet. Returns [{group, en}] aligned with ops. */
 async function orEnrich(ops) {
-  const todo = [...new Map(ops.filter(o => orAiCache[orKey(o)]?.cat === undefined).map(o => [orKey(o), o])).values()]; // entries cached before 3.11.0 lack cat (before 3.9.2 also dx_en)
+  const todo = [...new Map(ops.filter(o => orAiCache[orKey(o)]?.cat === undefined || orAiCache[orKey(o)].catOnly).map(o => [orKey(o), o])).values()]; // entries cached before 3.11.0 lack cat (before 3.9.2 also dx_en)
   if (todo.length) {
     const hide = (x, o) => maskNames(x, [o.name]).text.replace(/\[TÊN(?: MỚI| \d+)?\]/g, '[ẩn]'); // names never go to the AI
     const items = todo.map((o, i) => ({ i, dx: hide(o.diagnosis, o), proc: hide(o.procedure, o) }));
     const { out } = await llmJSON({ name: 'or_list', system: OR_AI_SYSTEM, content: JSON.stringify(items), schema: OR_AI_SCHEMA, effort: 'low', max_tokens: 3000 });
     out.items.forEach(x => { const o = todo[x.i]; if (o) orAiCache[orKey(o)] = { group: x.group, cat: x.cat, dx_en: x.dx_en, en: x.en }; });
-    const keys = Object.keys(orAiCache); keys.slice(0, Math.max(0, keys.length - 500)).forEach(k => delete orAiCache[k]);
+    const keys = Object.keys(orAiCache); keys.slice(0, Math.max(0, keys.length - 3000)).forEach(k => delete orAiCache[k]);
     try { localStorage.setItem(OR_AI_KEY, JSON.stringify(orAiCache)); } catch {}
   }
   await orPriorEnrich(ops);
   return ops.map(o => orAiCache[orKey(o)] || null);
+}
+// History (Statistics): category only for each text not cached yet, in batches of 40 (Groq free tier ≈ 8,000 tokens a minute:
+// on a rate-limit error wait and retry). Names are masked as in orEnrich. Returns '' or the error that stopped it (what is done stays cached).
+const OR_CAT_SCHEMA = { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: {
+  i: { type: 'integer' }, cat: { type: 'string', enum: ORS.CATS.map(c => c[0]) } }, required: ['i', 'cat'], additionalProperties: false } } }, required: ['items'], additionalProperties: false };
+async function orCatBatch(ops, progress = () => {}) {
+  const todo = [...new Map(ops.filter(o => !orAiCache[orKey(o)]?.cat).map(o => [orKey(o), o])).values()];
+  const hide = (x, o) => maskNames(x, [o.name]).text.replace(/\[TÊN(?: MỚI| \d+)?\]/g, '[ẩn]');
+  const save = () => { try { localStorage.setItem(OR_AI_KEY, JSON.stringify(orAiCache)); } catch {} };
+  for (let k = 0; k < todo.length; k += 40) {
+    const part = todo.slice(k, k + 40);
+    progress(k, todo.length);
+    for (let tries = 0; ; tries++) {
+      try {
+        const { out } = await llmJSON({ name: 'or_cat', effort: 'low', max_tokens: 2500, schema: OR_CAT_SCHEMA,
+          system: `You read entries from a Vietnamese operating-room list of a cardiovascular and vascular surgery department. Each item has an index i, the Vietnamese diagnosis "dx" and the operation "proc". For every item return:\n${OR_CAT_TEXT}\nPatient names are never included; ignore any placeholder such as [ẩn]. Return exactly one result per input item, with the same i.`,
+          content: JSON.stringify(part.map((o, i) => ({ i, dx: hide(o.diagnosis, o), proc: hide(o.procedure, o) }))) });
+        out.items.forEach(x => { const o = part[x.i]; if (o && !orAiCache[orKey(o)]?.cat) orAiCache[orKey(o)] = { cat: x.cat, catOnly: 1 }; });
+        save(); break;
+      } catch (e) {
+        if (e.status !== 429 || tries >= 4) { save(); return apiError(e); }
+        const wait = Math.min(65, Math.ceil(parseFloat(/try again in ([\d.]+)s/i.exec(e.message)?.[1]) || 20) + 1);
+        progress(k, todo.length, wait);
+        await new Promise(r => setTimeout(r, wait * 1000 * (window.__TTBA_MOCK__ ? 0.01 : 1)));
+      }
+    }
+  }
+  return '';
 }
 // Earlier cases in the same OR (other departments too): a short English label for each operation, cached like the main list.
 // A failure here only leaves the Vietnamese text; it never breaks the main list.
@@ -840,7 +870,7 @@ const priorKey = p => 'p␟' + String(p.procedure || '').normalize('NFC').toLowe
 const OR_PRIOR_SCHEMA = { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: {
   i: { type: 'integer' }, en: { type: 'string' } }, required: ['i', 'en'], additionalProperties: false } } }, required: ['items'], additionalProperties: false };
 async function orPriorEnrich(ops) {
-  const all = ops.flatMap(o => o.prior || []).filter(p => p.procedure);
+  const all = shownPriors(ops);
   const todo = [...new Map(all.filter(p => !orAiCache[priorKey(p)]).map(p => [priorKey(p), p])).values()];
   if (todo.length) try {
     const { out } = await llmJSON({ name: 'or_prior', effort: 'low', max_tokens: 2000, schema: OR_PRIOR_SCHEMA,
@@ -863,7 +893,7 @@ const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')
 const orRetried = new Set();
 async function orReEnrich(date) {
   const hit = orCache[date];
-  if (!hit || !C.groqKey || orRetried.has(date) || !hit.ops.some(o => !o.cat || (o.diagnosis && !o.dx_en) || (o.procedure && !o.en) || o.prior?.some(p => p.procedure && !p.en))) return;
+  if (!hit || !C.groqKey || orRetried.has(date) || !hit.ops.some(o => !o.cat || (o.diagnosis && !o.dx_en) || (o.procedure && !o.en) ) && !shownPriors(hit.ops).some(p => !p.en)) return;
   orRetried.add(date);
   const box = document.getElementById('orday-' + date); box?.insertAdjacentHTML('afterbegin', '<p class="small muted" id="oraiwait">Translating with AI…</p>');
   const ops = await ORS.enrichSafe(hit.ops.map(o => ({ ...o })), orEnrich);
@@ -876,7 +906,7 @@ function orStore(date, ops, ai, aiError, headers) {
   try { localStorage.setItem(OR_KEY, JSON.stringify(orCache)); } catch {}
   statPut(date, ops, !!ai);
 }
-const orCat = op => op.cat || ORS.category(op.diagnosis, op.procedure);
+const orCat = op => (ORS.ascArch(op.diagnosis, op.procedure) ? 'cardiac' : op.cat || ORS.category(op.diagnosis, op.procedure));
 const plural = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
 
 // ---------- OR statistics: per operating day ONLY the number of cases per category (no names, no diagnosis text), kept on this device ----------
@@ -900,23 +930,39 @@ function orDayHtml(hit) {
   const vasc = ORS.CATS.filter(([id]) => id !== 'cardiac' && n(id)), nC = n('cardiac');
   const rooms = new Set(hit.ops.map(o => o.room)).size;
   const caseLi = op => `<li><p class="orname">${op.name ? `<b>${esc(op.name)}</b>` : `<b class="muted">${'name' in op ? 'No name in the sheet' : 'Name: tap Reload from Gmail'}</b>`}${op.age ? `<small>${esc(op.age)} y</small>` : ''}<span class="orwhere">OR ${esc(op.room || '?')}${op.position ? ` · #${op.position}` : ''}</span></p>
-    <p class="orop"${op.en ? '' : ' lang="vi"'}>${esc(op.en || op.procedure || '(procedure not specified)')}</p>${priorHtml(op)}
+    <p class="orop"${op.en ? '' : ' lang="vi"'}>${esc(op.en || op.procedure || '(procedure not specified)')}</p>
     <div class="orvi" hidden>${op.dx_en ? `<p><i>Dx</i>${esc(op.dx_en)}</p>` : ''}${op.diagnosis ? `<p lang="vi"><i>CĐ</i>${esc(op.diagnosis)}</p>` : ''}${op.procedure && op.en ? `<p lang="vi"><i>PT</i>${esc(op.procedure)}</p>` : ''}${op.position && op.count ? `<p><i>OR</i>${esc(op.room || '?')}: case ${op.position} of ${op.count} (all departments)</p>` : ''}</div></li>`;
   const sortOps = l => l.sort((a, b) => String(a.room).localeCompare(String(b.room), 'vi', { numeric: true }) || (a.position ?? 99) - (b.position ?? 99));
-  const grp = ([id, lab, tier]) => `<section class="card orgrp"><header><b>${esc(lab)}</b><small>${tier ? tier + ' · ' : ''}${n(id)}</small></header><ol>${sortOps(by.get(id)).map(caseLi).join('')}</ol></section>`;
-  return `<div class="orday">${vasc.map(grp).join('')}
-    ${nC ? `<details class="card orgrp orcard"><summary><b>Cardiac surgery</b><small>${nC}</small></summary><ol>${sortOps(by.get('cardiac')).map(caseLi).join('')}</ol></details>` : ''}</div>
+  const grp = ([id, lab, tier]) => `<details class="card orgrp" data-cat="${id}" data-tier="${(tier || 'cardiac').toLowerCase()}"${orOpen(id) ? ' open' : ''}><summary><b>${esc(lab)}</b><small>${tier ? tier + ' · ' : ''}${n(id)}</small></summary>${tier === 'Minor' ? priorHtml(by.get(id)) : ''}<ol>${sortOps(by.get(id)).map(caseLi).join('')}</ol></details>`;
+  return `<div class="orday">${vasc.map(grp).join('')}${nC ? grp(['cardiac', 'Cardiac surgery', '']) : ''}</div>
     <p class="small muted" style="margin:0">${plural(hit.ops.length, 'case')} · ${plural(rooms, 'OR')} · loaded ${fmtTime(hit.at)} · ${hit.ai ? 'grouped and translated by AI' : 'grouped by keywords'} — tap a case for the diagnosis and the Vietnamese original</p>${hit.ops.some(op => !('name' in op)) ? '<p class="notice small">This list was saved by an older version without patient names: tap <b>Reload from Gmail</b>.</p>' : hit.headers ? `<p class="notice small">No patient-name column found. Column titles in this sheet: <b>${esc(hit.headers.join(' | '))}</b> — send these to update the app.</p>` : ''}${hit.aiError ? `<p class="flag">AI could not translate this list (${esc(hit.aiError)}), so the Vietnamese original is shown. Tap Reload from Gmail to try again.</p>` : ''}`;
 }
-// Not first in its OR: one short line "After N cases: …" summarising the earlier operations in that OR.
-function priorHtml(op) {
-  const l = op.prior || [];
-  if (!l.length) return '';
-  const label = p => p.en || p.procedure || 'operation not specified';
-  const n = new Map(); l.forEach(p => n.set(label(p), (n.get(label(p)) || 0) + 1));
-  const sum = [...n].map(([k, c]) => `${k}${c > 1 ? ` ×${c}` : ''}`).join(', ');
-  return `<p class="orprior"><b>After ${plural(l.length, 'case')}:</b> <span${l.some(p => !p.en) ? ' lang="vi"' : ''}>${esc(sum)}</span></p>`;
+// Minor groups only: for each OR, the operations done there before this group's first case — one short line per OR, shown once
+// under the group header ("OR 2 · after 2 cases: thyroid tumour RFA ×2").
+const isMinor = id => ORS.CATS.find(c => c[0] === id)?.[2] === 'Minor';
+function priorHeads(ops) {
+  const first = new Map();
+  ops.forEach(o => { const k = String(o.room); const f = first.get(k); if (!f || (o.position ?? 99) < (f.position ?? 99)) first.set(k, o); });
+  return [...first.values()].filter(o => o.prior?.length).sort((a, b) => String(a.room).localeCompare(String(b.room), 'vi', { numeric: true }));
 }
+// the earlier cases that are shown (Minor groups, first case of the group in each OR), for the AI labels
+function shownPriors(ops) {
+  const catOf = o => orCat({ ...o, cat: orAiCache[orKey(o)]?.cat || o.cat });
+  const minor = new Map(); ops.forEach(o => { const c = catOf(o); if (isMinor(c)) (minor.get(c) || minor.set(c, []).get(c)).push(o); });
+  return [...minor.values()].flatMap(priorHeads).flatMap(o => o.prior).filter(p => p.procedure);
+}
+function priorHtml(ops) {
+  const label = p => p.en || p.procedure || 'operation not specified';
+  const line = o => {
+    const n = new Map(); o.prior.forEach(p => n.set(label(p), (n.get(label(p)) || 0) + 1));
+    const sum = [...n].map(([k, c]) => `${k}${c > 1 ? ` ×${c}` : ''}`).join(', ');
+    return `<p class="orprior"><b>OR ${esc(o.room || '?')} · after ${plural(o.prior.length, 'case')}:</b> <span${o.prior.some(p => !p.en) ? ' lang="vi"' : ''}>${esc(sum)}</span></p>`;
+  };
+  return priorHeads(ops).map(line).join('');
+}
+// groups open by default (cardiac closed); what the user opens or closes is kept for this session
+const orGrpState = {};
+const orOpen = id => orGrpState[id] ?? id !== 'cardiac';
 const dayCount = hit => { const v = hit.ops.filter(op => orCat(op) !== 'cardiac').length, c = hit.ops.length - v; return `${plural(v, 'vascular case')}${c ? ` · ${c} cardiac` : ''}`; };
 function renderOR() {
   $app.innerHTML = `${appTabs('or')}
@@ -940,6 +986,7 @@ function renderOR() {
     </div>
     <p class="small muted" style="margin:0">Read from the “lịch mổ” emails in your Gmail (Pt tim cases only). Patient names stay on this device: only the diagnosis and operation text (names removed) go to the AI, and Calendar events have no names. Lists are kept on this device for 7 days; the Statistics tab keeps only case counts.</p>`;
   document.getElementById('orsync').onclick = orButton; orBtnState();
+  box.querySelectorAll('details.orgrp').forEach(d => d.addEventListener('toggle', () => (orGrpState[d.dataset.cat] = d.open)));
   box.querySelectorAll('.orgrp li').forEach(li => { const v = li.querySelector('.orvi'); if (v.childElementCount) li.onclick = () => (v.hidden = !v.hidden); });
   document.getElementById('orload').onclick = () => googleSignIn(err => (err ? (document.getElementById('orday-' + days[0].date).innerHTML = `<p class="flag">${esc(err)}</p>`) : days.reduce((p, x) => p.then(() => orFetch(x.date)), Promise.resolve())));
   days.forEach(({ date }) => { if (!orCache[date] && gOk()) orFetch(date); else if (orCache[date]) orReEnrich(date); });
@@ -1037,9 +1084,9 @@ function renderORStats(box) {
       ${tiers.map(([t, l]) => `<div class="ortier"><p class="ortier-h">${t}<small>${l.reduce((a, [id]) => a + n(id), 0)}</small></p>${l.map(([id, lab]) => bar(lab, n(id), max)).join('')}</div>`).join('')}
       ${rare.length ? `<div class="ortier"><p class="ortier-h">Other<small>${nOther}</small></p>${bar('Other vascular', nOther, max)}<p class="small muted orrare">Includes ${rare.map(([id, lab]) => `${esc(lab)} (${n(id)})`).join(', ')}${n('other') ? ` and ${n('other')} other` : ''} — groups with fewer than 1 case a month on average.</p></div>` : ''}</section>${months}`
       : '<p class="empty">No data for this period yet.</p>'}
-    <button type="button" class="ghost" id="stload">Load ${esc(label)} from Gmail</button>
+    <button type="button" class="ghost" id="stload">${C.groqKey && days.length > aiDays ? `Load ${esc(label)} + regroup by AI` : `Load ${esc(label)} from Gmail`}</button>
     <div id="stmsg"></div>
-    <p class="small muted" style="margin:0">${days.length ? `Data for ${plural(days.length, 'day')} (${dmy(new Date(days[0]))} – ${dmy(new Date(days.at(-1)))}): ${aiDays} grouped by AI, ${days.length - aiDays} by keywords (history loaded from Gmail). ` : ''}Only the number of cases per group is kept for each day, on this device — no names, no diagnoses.</p>`;
+    <p class="small muted" style="margin:0">${days.length ? `Data for ${plural(days.length, 'day')} (${dmy(new Date(days[0]))} – ${dmy(new Date(days.at(-1)))}): ${aiDays} grouped by AI, ${days.length - aiDays} by keywords${C.groqKey && days.length > aiDays ? ' (the button above reloads these from Gmail and regroups them by AI)' : ''}. ` : ''}Only the number of cases per group is kept for each day, on this device — no names, no diagnoses.</p>`;
   box.querySelectorAll('[data-m]').forEach(b => (b.onclick = () => { ST.mode = b.dataset.m; renderOR(); }));
   wireCharts(box);
   const step = k => { if (ST.mode === 'year') ST.y += k; else { const t = ST.y * 12 + ST.m + k; ST.y = Math.floor(t / 12); ST.m = t % 12; } renderOR(); };
@@ -1048,7 +1095,8 @@ function renderORStats(box) {
   document.getElementById('stload').onclick = () => googleSignIn(err => (err ? (document.getElementById('stmsg').innerHTML = `<p class="flag">${esc(err)}</p>`) : statLoad(from, to)));
 }
 // --- small hand-drawn charts for the Statistics view (inline SVG / HTML, no library). Complexity tiers = one hue, dark → light. ---
-const TIERS = [['Major', '#0b4f4b'], ['Intermediate', '#2f8a83'], ['Minor', '#7fbab2']];
+// 3.16.0: one hue per tier, same as the Schedule groups (teal · ochre · blue; all ≥ 3:1 on the card)
+const TIERS = [['Major', '#0f6b66'], ['Intermediate', '#9a7322'], ['Minor', '#2f5f80']];
 const tierVals = c => { const v = [0, 0, 0]; Object.entries(c).forEach(([k, n]) => { const t = (ORS.CATS.find(x => x[0] === k) || ORS.CATS.find(x => x[0] === 'other'))[2], i = TIERS.findIndex(x => x[0] === t); if (i >= 0) v[i] += n; }); return v; };
 const chartCard = (title, body, legend = true) => `<section class="card stchart"><p class="ortier-h">${title}</p>${legend ? `<p class="stlegend">${TIERS.map(([t, col]) => `<span><i style="background:${col}"></i>${t}</span>`).join('')}</p>` : ''}${body}</section>`;
 const CHART_TIP = {}; // chart id → tooltip text per mark
@@ -1102,11 +1150,12 @@ async function statLoad(from, to) {
   say('<p class="small muted">Searching Gmail…</p>');
   try {
     await loadScript(XLSX_URL);
-    const opts = { token: Gtok.token, from, to, readXlsx, skip: d => !!orStats[d], progress: (st, k, n) => say(`<p class="small muted">${st === 'emails' ? 'Checking emails' : 'Reading schedules'} ${k}/${n}…</p>`) };
+    const opts = { token: Gtok.token, from, to, readXlsx, skip: d => !!orStats[d] && (!C.groqKey || !!orStats[d].ai), progress: (st, k, n) => say(`<p class="small muted">${st === 'emails' ? 'Checking emails' : 'Reading schedules'} ${k}/${n}…</p>`) };
     const res = window.__TTBA_OR_RANGE_MOCK__ ? await window.__TTBA_OR_RANGE_MOCK__(opts) : await ORS.fetchRange(opts); // mock for tests only
-    res.forEach(({ date, ops }) => { ops.forEach(op => { const x = orAiCache[orKey(op)]; if (x?.cat) op.cat = x.cat; }); statPut(date, ops, false); });
+    const aiErr = C.groqKey && res.length ? await orCatBatch(res.flatMap(r => r.ops), (k, n, wait) => say(`<p class="small muted">Grouping with AI ${k}/${n} operations…${wait ? ` (free-tier limit: waiting ${wait} s)` : ''}</p>`)) : '';
+    res.forEach(({ date, ops }) => { let ai = !!C.groqKey; ops.forEach(op => { const x = orAiCache[orKey(op)]; if (x?.cat) op.cat = x.cat; else ai = false; }); statPut(date, ops, ai); });
     if (location.hash === '#or' && orView === 'stats') renderOR();
-    say(`<p class="small muted">${res.length ? `✓ Added ${plural(res.length, 'day')}.` : 'Nothing new: every schedule email in this period is already counted.'}</p>`);
+    say(`<p class="small muted">${res.length ? `✓ Loaded ${plural(res.length, 'day')}${C.groqKey ? ' and grouped them by AI' : ''}.` : 'Nothing new: every schedule email in this period is already counted.'}</p>${aiErr ? `<p class="flag">AI grouping stopped (${esc(aiErr)}); the rest are grouped by keywords. Tap Load again later to finish.</p>` : ''}`);
   } catch (e) {
     if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); say('<p class="flag">Google sign-in expired. Tap Load again.</p>'); }
     else say(`<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.message)}</p>`);

@@ -75,8 +75,12 @@ const ORS = (() => {
   const CAT_IDS = CATS.map(c => c[0]);
   const has = (t, ws) => ws.some(w => t.includes(w));
   const ENDO = ["stent", "nong", "bóng", "can thiệp nội mạch", "nội mạch", "evar", "tevar", "endo"];
+  // ascending aorta / arch / root surgery counts as cardiac (user, 03/12/2026); also overrides an older AI result
+  const ASC_ARCH = ["động mạch chủ lên", "quai động mạch chủ", "đmc lên", "quai đmc", "gốc động mạch chủ", "gốc đmc", "bentall", "frozen elephant", "vòi voi"];
+  const ascArch = (diagnosis, procedure) => has(nfc(`${diagnosis} ${procedure}`).toLowerCase(), ASC_ARCH);
   function category(diagnosis, procedure) {
     const t = nfc(`${diagnosis} ${procedure}`).toLowerCase();
+    if (has(t, ASC_ARCH)) return "cardiac";
     if (has(t, ["động mạch vành", "mạch vành", "van hai lá", "van ba lá", "van động mạch chủ", "van tim", "thay van", "sửa van", "u nhày", "u nhầy", "u tim", "bướu tim",
       "thông liên nhĩ", "thông liên thất", "tim bẩm sinh", "động mạch chủ lên", "quai động mạch chủ"])) return "cardiac";
     if (has(t, ["u cuộn cảnh", "dị dạng mạch", "dị dạng động tĩnh mạch", "u máu", "u mạch"])) return "tumor";
@@ -294,5 +298,5 @@ const ORS = (() => {
     return out.sort((a, b) => (a.date < b.date ? -1 : 1));
   }
 
-  return { classify, category, CATS, translate, parseRows, eventText, opDate, run, fetchDay, fetchRange, enrichSafe, LABELS, ORDER, PREFIX };
+  return { classify, category, ascArch, CATS, translate, parseRows, eventText, opDate, run, fetchDay, fetchRange, enrichSafe, LABELS, ORDER, PREFIX };
 })();

@@ -317,11 +317,18 @@ details.room > .cases { padding: 0 10px 10px; }
 .orbar i { height: 8px; border-radius: 2px; background: var(--bg); overflow: hidden; }
 .orbar em { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
 .orbar b { text-align: right; font-variant-numeric: tabular-nums; }
-.orgrp { display: grid; gap: 0; padding: 0; overflow: hidden; scroll-margin-top: 8px; }
-.orgrp header, .orgrp summary { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 9px 14px; background: var(--bg); border-bottom: 1px solid var(--line); }
-.orgrp header b, .orgrp summary b { font: 600 16px var(--serif, serif); }
-.orgrp header small, .orgrp summary small { color: var(--muted); font-size: 12.5px; }
-.orcard:not([open]) summary { border-bottom: 0; }
+/* 3.16.0: one colour per tier (stripe, tinted header, tier label) — same hues as the Statistics charts; text ≥ 4.5:1 on the tints */
+.orgrp { --t: var(--accent); --tb: #e1eeeb; display: grid; gap: 0; padding: 0; overflow: hidden; scroll-margin-top: 8px; border-left: 4px solid var(--t); }
+.orgrp[data-tier="intermediate"] { --t: #7a5a12; --tb: #f4ebd8; }
+.orgrp[data-tier="minor"] { --t: #2f5f80; --tb: #e3eaf1; }
+.orgrp[data-tier="cardiac"] { --t: #7c5c8f; --tb: #eee6f1; }
+.orgrp > summary { display: flex; align-items: baseline; gap: 8px; padding: 9px 14px; background: var(--tb); border-bottom: 1px solid var(--line); cursor: pointer; list-style: none; }
+.orgrp > summary::-webkit-details-marker { display: none; }
+.orgrp > summary::before { content: '▸'; color: var(--t); transition: transform .15s; }
+.orgrp[open] > summary::before { transform: rotate(90deg); }
+.orgrp > summary b { flex: 1; font: 600 16px var(--serif, serif); color: var(--ink); }
+.orgrp > summary small { color: var(--t); font-size: 12.5px; font-weight: 600; }
+.orgrp:not([open]) > summary { border-bottom: 0; }
 .orgrp ol { list-style: none; margin: 0; padding: 0; }
 .orgrp li { display: grid; gap: 2px; padding: 9px 14px; border-top: 1px solid var(--line); cursor: pointer; }
 .orgrp li:first-child { border-top: 0; }
@@ -334,8 +341,10 @@ details.room > .cases { padding: 0 10px 10px; }
 .orvi { display: grid; gap: 2px; margin-top: 4px; padding: 6px 8px; border-radius: 2px; background: var(--bg); font-size: 13px; color: var(--muted); }
 .orvi p { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 6px; }
 .orvi i { font-style: normal; font-size: 11px; font-weight: 700; }
-.orprior { margin-top: 2px; font-size: 13px; line-height: 1.4; color: var(--muted); }
-.orprior b { font-weight: 600; }
+.orgrp > .orprior { margin: 0; padding: 6px 14px; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.4; color: var(--muted); }
+.orgrp > .orprior + .orprior { margin-top: -1px; padding-top: 0; border-top: 0; }
+.orgrp > .orprior:has(+ .orprior) { border-bottom: 0; }
+.orprior b { font-weight: 600; color: var(--ink); }
 /* OR → Calendar result list */
 .orlist { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 14px; }
 .orlist li { background: var(--card); border: 1px solid var(--line); border-radius: 2px; padding: 8px 10px; }

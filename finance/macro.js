@@ -426,24 +426,24 @@ function renderGoldVN() {
     tile("Độ bám giá thế giới (beta)", g.beta != null ? nf(g.beta, 2) : "—", "120 phiên; 1 = đi đúng theo thế giới") +
     tile(`Nếu premium co về ${nf(p.premTarget, 0)}%`, pp(shrink), "giá SJC mua vào, khi vàng thế giới đứng yên");
 
-  const lab = g.s.map((x) => x.d), ink = css("--muted"), grid = css("--line");
+  const gs = thinDates(g.s), lab = gs.map((x) => x.d), ink = css("--muted"), grid = css("--line"); // one point per week (app.js)
   const opt = (fmt) => ({
     maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
-    scales: { x: { ticks: { color: ink, maxTicksLimit: 7, callback: (v, i) => `${lab[i].slice(5, 7)}/${lab[i].slice(2, 4)}` }, grid: { display: false } },
+    scales: { x: { ticks: { color: ink, maxTicksLimit: 6, maxRotation: 0, callback: (v, i) => `${lab[i].slice(5, 7)}/${lab[i].slice(2, 4)}` }, grid: { display: false } },
       y: { ticks: { color: ink, callback: fmt }, grid: { color: grid } } },
     plugins: { legend: { labels: { color: ink, boxWidth: 12 } }, tooltip: { callbacks: { title: (it) => fmtDate(lab[it[0].dataIndex]) } } },
   });
   const ln = (label, data, color, extra = {}) => ({ label, data, borderColor: color, backgroundColor: color, pointRadius: 0, borderWidth: 1.8, spanGaps: true, ...extra });
   if (charts.gvPrem) charts.gvPrem.destroy();
   charts.gvPrem = new Chart($("#chartGvPrem"), { type: "line", options: opt((v) => v + "%"), data: { labels: lab, datasets: [
-    ln("SJC miếng", g.s.map((x) => +(x.prem * 100).toFixed(2)), css("--gold")),
-    ln("Nhẫn 99,99%", g.s.map((x) => (x.ring == null ? null : +(x.ring * 100).toFixed(2))), css("--equity")),
-    ln(`Giả định dài hạn ${nf(p.premTarget, 0)}%`, g.s.map(() => p.premTarget), css("--muted"), { borderDash: [5, 4], borderWidth: 1 }),
+    ln("SJC miếng", gs.map((x) => +(x.prem * 100).toFixed(2)), css("--gold")),
+    ln("Nhẫn 99,99%", gs.map((x) => (x.ring == null ? null : +(x.ring * 100).toFixed(2))), css("--equity")),
+    ln(`Giả định dài hạn ${nf(p.premTarget, 0)}%`, gs.map(() => p.premTarget), css("--muted"), { borderDash: [5, 4], borderWidth: 1 }),
   ] } });
   if (charts.gvSpread) charts.gvSpread.destroy();
   charts.gvSpread = new Chart($("#chartGvSpread"), { type: "line", options: opt((v) => v + " tr"), data: { labels: lab, datasets: [
-    ln("SJC miếng", g.s.map((x) => +x.sp.toFixed(2)), css("--gold")),
-    ln("Nhẫn 99,99%", g.s.map((x) => (x.spR == null ? null : +x.spR.toFixed(2))), css("--equity")),
+    ln("SJC miếng", gs.map((x) => +x.sp.toFixed(2)), css("--gold")),
+    ln("Nhẫn 99,99%", gs.map((x) => (x.spR == null ? null : +x.spR.toFixed(2))), css("--equity")),
   ] } });
 
   // Read supply/demand and stability (simple rules, reasons stated)

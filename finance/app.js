@@ -48,6 +48,16 @@ const historySince = (days) => {
   const k = t.toISOString().slice(0, 10);
   return P.history.filter((h) => h.d >= k);
 };
+/** Fewer points on long line charts (3.14.4): one point per bucket of calendar days (the last trading day of each week,
+    2 weeks, month…) so a chart has at most about `max` points; short series (<= 90 points) are kept daily. */
+const thinDates = (arr, dateOf = (x) => x.d, max = 60) => {
+  if (arr.length <= 90) return arr;
+  const t = (x) => Date.parse(dateOf(x)), t0 = t(arr[0]), span = (t(arr.at(-1)) - t0) / 864e5;
+  const b = [7, 14, 30.4, 61, 91].find((d) => span / d <= max) || 182;
+  const out = []; let key = null;
+  for (const x of arr) { const k = Math.floor((t(x) - t0) / 864e5 / b); if (k !== key) { out.push(x); key = k; } else out[out.length - 1] = x; }
+  return out;
+};
 const num = (v) => (v === "" || v == null ? null : Number(v));
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 if (window.Chart) Chart.defaults.font.family = '"Be Vietnam Pro", system-ui, sans-serif';
@@ -620,7 +630,7 @@ function renderSpark() {
   const c = css("--accent");
   if (charts.spark) charts.spark.destroy();
   charts.spark = new Chart($("#chartSpark"), { type: "line", data: { labels: H.map((h) => h.d), datasets: [{ data: v, borderColor: c, backgroundColor: c + "1f", fill: true, borderWidth: 1.5, pointRadius: 0, tension: 0.25 }] },
-    options: { maintainAspectRatio: false, animation: false, plugins: { legend: { display: false }, tooltip: { enabled: false } }, scales: { x: { display: false }, y: { display: false } } } });
+    options: { maintainAspectRatio: false, animation: false, plugins: { legend: { display: false }, tooltip: { enabled: false } }, scales: { x: { display: false }, y: { display: false, min: 0 } } } }); // y from 0: the line shows the change in true proportion
   $("#kSpark").innerHTML = `3M ${chg(v.at(-1) - v[0], `${money(Math.abs(v.at(-1) - v[0]))} (${pct(v.at(-1) / v[0] - 1)})`)}`;
 }
 
@@ -651,7 +661,7 @@ function renderAlloc(st) {
 }
 
 function renderCharts(st) {
-  const H = historySince(range);
+  const H0 = historySince(range), H = thinDates(H0);
   const labels = H.map((h) => fmtDate(h.d).slice(0, 5) + (range === 0 || range >= 365 ? "/" + h.d.slice(2, 4) : ""));
   const vals = H.map((h) => valueOn(h.d));
   const est = H.map((h) => !!h.est);
@@ -659,7 +669,7 @@ function renderCharts(st) {
   const grid = css("--line"), ink = css("--muted");
   const base = {
     maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, animation: false,
-    scales: { x: { ticks: { color: ink, maxTicksLimit: 8 }, grid: { display: false } }, y: { ticks: { color: ink }, grid: { color: grid } } },
+    scales: { x: { ticks: { color: ink, maxTicksLimit: 6, maxRotation: 0 }, grid: { display: false } }, y: { ticks: { color: ink }, grid: { color: grid } } },
     plugins: { legend: { labels: { color: ink, boxWidth: 12 } } },
   };
   const ds = (label, key, color) => ({ label, data: vals.map((v) => v[key]), borderColor: color, backgroundColor: color + "55", fill: true, pointRadius: 0, borderWidth: 1.5, segment: { borderDash: dash } });
@@ -673,9 +683,9 @@ function renderCharts(st) {
   if (charts.fund) charts.fund.destroy();
   charts.fund = new Chart($("#chartFund"), { type: "line", data: fund, options: fundOpt });
 
-  const saleIdx = Object.fromEntries(H.map((h, i) => [h.d, i]));
+  // a sale is drawn on the first plotted day on or after its date (the chart may show one point per week)
   const salePts = H.map(() => null);
-  st.sales.forEach((s) => { if (s.date in saleIdx) salePts[saleIdx[s.date]] = s.price; });
+  st.sales.forEach((s) => { if (!H0.length || s.date < H0[0].d) return; const i = H.findIndex((h) => h.d >= s.date); if (i >= 0) salePts[i] = s.price; });
   const gold = {
     labels, datasets: [
       { label: "SJC mua vào", data: H.map((h) => h.sjc_buy), borderColor: css("--gold"), pointRadius: 0, borderWidth: 2, segment: { borderDash: dash } },

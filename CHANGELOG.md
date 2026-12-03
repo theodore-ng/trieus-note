@@ -2,6 +2,10 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.14.4 – 03/12/2026
+- Finance: biểu đồ thưa hơn theo trục ngang. Diễn biến giá trị danh mục (Hiệu quả), Giá vàng và hai biểu đồ premium / chênh lệch mua–bán (Vàng Việt Nam) vẽ mỗi tuần một điểm (phiên cuối tuần; khung dài hơn thì 2 tuần / 1 tháng một điểm), tối đa khoảng 60 điểm, thay vì từng phiên; khung 3M vẫn theo ngày. Điểm cuối luôn là giá mới nhất; lần bán vàng hiện ở điểm đầu tiên từ ngày bán. Nhãn trục ngang ít hơn, không xoay.
+- Finance › Tổng quan: biểu đồ nhỏ trong ô NAV có trục dọc bắt đầu từ 0 để thấy thay đổi theo đúng tỷ lệ.
+
 ## 3.14.3 – 03/12/2026
 - Rounds › OR: sửa lỗi không tải được lịch mổ.
   - Ngày trong tiêu đề email đọc được nhiều kiểu hơn: "NGÀY 03.12.2026" như cũ và thêm "Ngày 3/12/2026", "NGAY 03-12-26", có dấu cách quanh dấu phân cách; không có chữ "ngày" thì lấy ngày đầu tiên trong tiêu đề. Ngày sai (31/02) bị bỏ.

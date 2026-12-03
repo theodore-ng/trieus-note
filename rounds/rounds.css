@@ -360,6 +360,16 @@ details.room > .cases { padding: 0 10px 10px; }
 .apptabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 54px; padding: 4px 0; background: none; border: 0; border-radius: 0; box-shadow: none; color: var(--muted); font-size: 11px; font-weight: 600; }
 .apptabs button[aria-selected="true"] { color: var(--accent); }
 .apptabs svg { width: 23px; height: 23px; }
+/* 3.19.0 laptop / wide screens: the tab bar becomes a left rail, so the page keeps its full height */
+@media (min-width: 1000px) {
+  body:has(.apptabs) { padding-left: 96px; }
+  .apptabs { top: 0; right: auto; width: 96px; grid-template-columns: none; grid-auto-rows: min-content; align-content: start; gap: 4px; padding: 76px 8px 16px; border-top: 0; border-right: 1px solid var(--line); z-index: 21; }
+  .apptabs button { min-height: 64px; border-radius: 2px; font-size: 12px; }
+  .apptabs button:hover { background: var(--bg); color: var(--ink); }
+  .apptabs button[aria-selected="true"] { background: #e3ebe7; box-shadow: inset 3px 0 0 var(--accent); }
+  .rounds:has(.apptabs) { padding-bottom: 40px; }
+  body:has(.apptabs) #toast { left: calc(50% + 48px); bottom: 24px; }
+}
 /* Ward: ⋯ per patient, empty beds as a line of chips */
 .bedrow { display: grid; grid-template-columns: minmax(0, 1fr) 40px; align-items: stretch; border-bottom: 1px solid var(--line); }
 .bedrow .bed { border-bottom: 0; }

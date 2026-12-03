@@ -2,6 +2,10 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.19.0 – 03/12/2026
+- Procedure Catalog: nút "Hỏi AI" thành ô tick **AI assist** trong ô tìm kiếm. Bật: gõ câu hỏi tự nhiên, ngừng gõ khoảng 1 giây (hoặc nhấn Enter) là AI tìm, không gọi AI theo từng phím; bỏ tick là về tìm thường ngay. Trạng thái tick được nhớ trên máy; câu hỏi cũ bị bỏ qua khi đã gõ câu mới.
+- Rounds trên laptop / màn hình rộng (≥ 1000px): thanh tab chuyển từ đáy màn hình sang cột bên trái, trang dùng hết chiều cao; điện thoại giữ thanh tab ở đáy.
+
 ## 3.18.0 – 03/12/2026
 - Procedure Catalog: nút **Hỏi AI** trong ô tìm kiếm — gõ câu hỏi tự nhiên (vd "mổ bắc cầu mạch máu chân có bảo hiểm", "thủ thuật laser tĩnh mạch dưới 5 triệu"). AI Groq chuyển câu hỏi thành bộ lọc (cụm từ tên kỹ thuật kèm từ đồng nghĩa, phẫu thuật/thủ thuật, chuyên khoa, phân loại TT50, tuyến, BHYT, khoảng giá TT13), trang lọc trên máy rồi AI chọn và xếp các kỹ thuật thật sự phù hợp; có link xem cả danh sách khớp bộ lọc. Chỉ gửi câu hỏi, tên chuyên khoa và tên các kỹ thuật trong danh sách rút gọn.
 - Nút chỉ hiện khi máy đã có khóa Groq lưu trong Rounds (cùng trang web); lỗi AI thì tự quay về tìm thường.

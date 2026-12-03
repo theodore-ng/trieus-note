@@ -49,9 +49,11 @@ select.on { border-color: var(--ink); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { font: 600 13px var(--sans); color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 2px; padding: 0 14px; height: 36px; cursor: pointer; }
 .chip[aria-pressed="true"] { color: var(--surface); background: var(--ink); border-color: var(--ink); }
-.search .aibtn { right: 40px; width: auto; height: 30px; padding: 0 10px; font: 600 13px var(--sans); color: var(--surface); background: var(--accent); }
-.search .aibtn:disabled { opacity: .6; cursor: wait; }
-.search.ai input { padding-right: 116px; }
+.aitog { position: absolute; right: 40px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 2px; background: var(--surface); font: 600 13px var(--sans); color: var(--muted); cursor: pointer; user-select: none; }
+.aitog input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.aitog:has(input:checked) { color: var(--surface); background: var(--accent); border-color: var(--accent); }
+.aitog:has(input:checked) input { accent-color: var(--surface); }
+.search.ai input { padding-right: 140px; }
 .aiexp { display: block; width: 100%; color: var(--muted); }
 .aiexp i { font-style: normal; font-weight: 700; color: var(--accent); }
 .aiexp button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
@@ -235,7 +237,7 @@ dd.mono { font-family: var(--mono); font-size: 12.5px; }
     <div class="search">
       <input id="q" type="search" placeholder="Tìm tên hoặc mã kỹ thuật" autocomplete="off" enterkeyhint="search" aria-label="Tìm tên hoặc mã kỹ thuật" aria-keyshortcuts="/">
       <button id="clear" type="button" aria-label="Xóa từ khóa" hidden>×</button>
-      <button id="aibtn" class="aibtn" type="button" hidden title="Gõ câu hỏi tự nhiên vào ô tìm kiếm rồi bấm (dùng khóa Groq của Rounds)">Hỏi AI</button>
+      <label id="aitog" class="aitog" hidden title="Bật: gõ câu hỏi tự nhiên, AI lọc kết quả (dùng khóa Groq của Rounds). Tắt: tìm thường"><input type="checkbox" id="aitick"> AI assist</label>
     </div>
     <div class="filters">
       <div class="chips" id="kind" role="group" aria-label="Loại">
@@ -526,8 +528,13 @@ function renderMore() {
 // and orders the matching techniques from the shortlist. Only the question, the chapter names and the shortlist names are sent;
 // uses the Groq key saved by Rounds on this device (same origin), so the button only shows when that key exists.
 const AI_CFG = (() => { try { return JSON.parse(localStorage.getItem('trieusnote_ttba_cfg')) || {}; } catch { return {}; } })();
-const $ai = document.getElementById('aibtn');
-$ai.hidden = !AI_CFG.groqKey; $q.parentNode.classList.toggle('ai', !$ai.hidden);
+const $aitog = document.getElementById('aitog'), $tick = document.getElementById('aitick');
+$aitog.hidden = !AI_CFG.groqKey; $q.parentNode.classList.toggle('ai', !$aitog.hidden);
+const PH = $q.placeholder, PH_AI = 'Hỏi tự nhiên, vd: mổ bắc cầu mạch máu chân có BHYT';
+// AI assist on/off is remembered on this device
+let aiOn = false; try { aiOn = !!AI_CFG.groqKey && localStorage.getItem('trieusnote_proc_ai') === '1'; } catch {}
+$tick.checked = aiOn; $q.placeholder = aiOn ? PH_AI : PH;
+let aiSeq = 0, aiLastQ = '';
 const LOAI_IDS = ['PDB', 'P1', 'P2', 'P3', 'TDB', 'T1', 'T2', 'T3'];
 async function groq(name, system, content, schema) {
   const body = { model: AI_CFG.model || 'openai/gpt-oss-120b', temperature: 0.2, max_completion_tokens: 2500, reasoning_effort: 'low',
@@ -580,11 +587,14 @@ function aiHits(f) {
 }
 async function aiSearch() {
   const q = $q.value.trim();
-  if (!q) { $q.focus(); $q.placeholder = 'Hỏi tự nhiên, vd: phẫu thuật bắc cầu động mạch chi dưới có BHYT'; return; }
-  $ai.disabled = true; $intro.hidden = true; $count.hidden = false; $list.innerHTML = ''; $more.hidden = true;
+  if (!q) { st.q = ''; search(); return; }
+  if (q === aiLastQ && st.ai) return; // same question: keep the results on screen
+  aiLastQ = q; const seq = ++aiSeq, stale = () => seq !== aiSeq || !aiOn; // a newer question (or AI off) wins
+  $intro.hidden = true; $count.hidden = false; $list.innerHTML = ''; $more.hidden = true;
   $count.innerHTML = '<span class="aiexp">AI đang hiểu câu hỏi…</span>';
   try {
     const f = await groq('proc_filter', aiSys(), q, AI_FILTER);
+    if (stale()) return;
     const { hits, terms } = aiHits(f);
     let picked = hits;
     if (hits.length > 1) {
@@ -592,6 +602,7 @@ async function aiSearch() {
       const cand = hits.slice(0, 120);
       const r = await groq('proc_pick', 'Từ danh sách kỹ thuật (i = chỉ số, n = tên, l = phân loại), chọn những kỹ thuật thật sự đúng với câu hỏi của người dùng, xếp phù hợp nhất trước. Bỏ những kỹ thuật chỉ trùng chữ mà khác nội dung. Chỉ trả chỉ số có trong danh sách; trả [] nếu không có kỹ thuật nào đúng.',
         JSON.stringify({ question: q, items: cand.map(i => ({ i, n: R[i][F.ten].slice(0, 160), l: R[i][F.loai] })) }), AI_PICK);
+      if (stale()) return;
       const ok = new Set(cand), p = [...new Set(r.pick)].filter(i => ok.has(i));
       if (p.length) picked = p;
     }
@@ -600,21 +611,34 @@ async function aiSearch() {
     if (!picked.length) $list.innerHTML = '<div class="empty">AI không tìm thấy kỹ thuật phù hợp. Thử hỏi cách khác hoặc gõ một phần tên kỹ thuật.</div>';
     renderMore();
   } catch (e) {
-    st.q = q; search(); // fall back to the plain search for the same text
+    if (stale()) return;
+    aiLastQ = ''; st.ai = null; st.q = q; search(); // fall back to the plain search for the same text
     $count.hidden = false; $count.insertAdjacentHTML('afterbegin', `<span class="aiexp">Không dùng được AI: ${esc(e.message)}.</span>`);
-  } finally { $ai.disabled = false; }
+  }
 }
 function aiCount(narrowed) {
   const a = st.ai;
   $count.innerHTML = `<span><b>${st.hits.length.toLocaleString('vi-VN')}</b> kỹ thuật phù hợp</span><span class="aiexp"><i>AI:</i> ${esc(a.f.explain)}${narrowed ? ` · <button type="button" id="aiall">Xem cả ${a.all.length.toLocaleString('vi-VN')} kỹ thuật khớp bộ lọc</button>` : ''}</span>`;
   document.getElementById('aiall')?.addEventListener('click', () => { st.hits = a.all; st.shown = 0; $list.innerHTML = ''; aiCount(false); renderMore(); });
 }
-$ai.addEventListener('click', aiSearch);
+$tick.addEventListener('change', () => {
+  aiOn = $tick.checked; try { localStorage.setItem('trieusnote_proc_ai', aiOn ? '1' : '0'); } catch {}
+  $q.placeholder = aiOn ? PH_AI : PH; aiSeq++; aiLastQ = ''; st.ai = null; clearTimeout(tm);
+  if (aiOn) aiSearch(); else { st.q = $q.value; search(); }
+});
 
 let tm;
-$q.addEventListener('input', () => { $clear.hidden = !$q.value; clearTimeout(tm); tm = setTimeout(() => { st.q = $q.value; search(); }, 150); });
-$q.addEventListener('keydown', e => { if (e.key === 'Enter') $q.blur(); });
-$clear.addEventListener('click', () => { $q.value = ''; $clear.hidden = true; st.q = ''; search(); $q.focus(); });
+$q.addEventListener('input', () => {
+  $clear.hidden = !$q.value; clearTimeout(tm);
+  if (aiOn) {
+    if ($q.value.trim().length < 3) { aiSeq++; aiLastQ = ''; st.ai = null; tm = setTimeout(() => { st.q = $q.value; search(); }, 150); return; }
+    $intro.hidden = true; $count.hidden = false; $count.innerHTML = '<span class="aiexp">Gõ xong câu hỏi, AI sẽ tìm (hoặc nhấn Enter)…</span>';
+    tm = setTimeout(aiSearch, 1000); return;
+  }
+  tm = setTimeout(() => { st.q = $q.value; search(); }, 150);
+});
+$q.addEventListener('keydown', e => { if (e.key === 'Enter') { if (aiOn) { clearTimeout(tm); aiSearch(); } $q.blur(); } });
+$clear.addEventListener('click', () => { $q.value = ''; $clear.hidden = true; clearTimeout(tm); aiSeq++; aiLastQ = ''; st.ai = null; st.q = ''; search(); $q.focus(); });
 document.getElementById('kind').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b) return;
   document.querySelectorAll('#kind .chip').forEach(x => x.setAttribute('aria-pressed', x === b));

@@ -4,7 +4,7 @@
    - Everything else is not touched: market data (data/*.json, the Finance app keeps its own copy), Supabase, Groq,
      Google, PNJ… always go to the network.
    The cache name follows the release (the v= below is bumped with every release), older caches are deleted. */
-const VERSION = "v=3.15.0";
+const VERSION = "v=3.15.1";
 const CACHE = "tn-" + VERSION;
 const CDN = /^(cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|fonts\.googleapis\.com|fonts\.gstatic\.com)$/;
 

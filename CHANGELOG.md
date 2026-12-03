@@ -2,6 +2,9 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.15.1 – 03/12/2026
+- Logo Trieu's Note sang tông teal cho đồng bộ bảng màu Clinical calm (thân teal `#1f8a82`, viền `#0b4f4b`, vùng sáng `#7cc8bf`; đồng xu giữ màu vàng). Sinh lại `favicon-32.png` và `apple-touch-icon.png` từ lưới ô của `logo.svg` (cùng bố cục cũ; nền icon màn hình chính = màu thẻ mới `#fffcf6`).
+
 ## 3.15.0 – 03/12/2026
 Diện mạo mới cho toàn bộ Trieu's Note theo bản review bằng skill ui-ux-pro-max (người dùng chọn phương án B "Clinical calm").
 - Bảng màu: màu nhấn teal `#0f6b66` (nhóm bảng màu y khoa của skill) trên nền giấy kem; mọi màu chữ đạt WCAG AA (≥ 4,5:1 trên nền và thẻ: chữ phụ, xanh tăng, đỏ giảm, cam cảnh báo đều đậm hơn), màu biểu đồ và viền ô nhập ≥ 3:1 (token mới `--field` cho viền ô nhập; `--line` chỉ cho đường kẻ). Trang Procedures và biểu đồ Statistics của Rounds theo cùng bảng màu.

@@ -2,6 +2,11 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.20.0 – 04/12/2026
+- Rounds › OR › Statistics: khung **ngày thiếu dữ liệu** — liệt kê các ngày thường (thứ 2–6) trong kỳ đang xem, từ ngày đầu có dữ liệu đến hôm nay, chưa có số liệu; nút **Check and add missing days** tải lịch các ngày đó từ Gmail và thêm vào thống kê. Ngày kiểm tra mà không có email lịch mổ (nghỉ lễ, không mổ) được đánh dấu đã kiểm trên máy để không báo lại.
+- Lịch mổ có tiêu đề email không ghi ngày (vd "LỊCH MỔ (bổ sung)"): đọc ngày từ dòng tiêu đề trong file Excel — áp dụng cho lịch Today/Tomorrow và tải lịch sử. Email có ngày trong tiêu đề vẫn được ưu tiên cho cùng ngày.
+- Nhắc lại cách dữ liệu vào thống kê: mỗi lần lịch một ngày được tải ở Schedule, số ca ngày đó được ghi vào thống kê và tài khoản; lưu theo ngày nên tải lại chỉ ghi đè, không cộng trùng.
+
 ## 3.19.2 – 03/12/2026
 - Procedure Catalog: ô "AI" nằm sát cuối khung tìm kiếm, nút xóa × đứng ngay trước nó.
 

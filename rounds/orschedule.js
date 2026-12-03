@@ -136,6 +136,7 @@ const ORS = (() => {
       position: pos.get(d.i)?.[0] ?? null, count: pos.get(d.i)?.[1] ?? null, prior: priorOf(d),
     }));
     if (col.name < 0) out.headers = head.filter(Boolean); // column titles only, shown so the user can report the right one
+    out.sheetDate = opDate(rows.slice(0, hi).flat().map(norm).filter(Boolean).join(" ")); // 3.20.0: title rows, e.g. "LỊCH MỔ NGÀY 03/12/2026"
     return out;
   }
 
@@ -259,13 +260,22 @@ const ORS = (() => {
     for (const { id } of msgs) {
       const meta = await api(token, `${GM}/messages/${id}?format=metadata&metadataHeaders=Subject`);
       const subject = subjectOf(meta), d = opDate(subject);
-      seen.push({ subject, date: d });
+      seen.push({ subject, date: d, id });
       if (d !== date) continue;
       const raw = await readOps(token, id, readXlsx);
       if (!raw) { seen.at(-1).noSheet = true; continue; }
       const ops = await enrichSafe(raw, enrich);
       return { date, ops, ai: !!ops.ai, aiError: ops.aiError, headers: ops.headers };
     }
+    for (const x of seen.filter(x => !x.date).slice(0, 3)) {
+      const raw = await readOps(token, x.id, readXlsx).catch(() => null);
+      if (!raw) { x.noSheet = true; continue; }
+      x.date = raw.sheetDate; x.fromSheet = true;
+      if (raw.sheetDate !== date) continue;
+      const ops = await enrichSafe(raw, enrich);
+      return { date, ops, ai: !!ops.ai, aiError: ops.aiError, headers: ops.headers };
+    }
+    seen.forEach(x => delete x.id);
     return { date, ops: null, seen };
   }
 
@@ -282,12 +292,21 @@ const ORS = (() => {
       const r = await api(token, `${GM}/messages?maxResults=500&q=${encodeURIComponent(q)}${page ? "&pageToken=" + page : ""}`);
       ids.push(...(r.messages || []).map(m => m.id)); page = r.nextPageToken || "";
     } while (page);
-    const pick = new Map(); let done = 0;
+    const pick = new Map(), nodate = []; let done = 0;
     await pool(ids, 6, async id => {
       const meta = await api(token, `${GM}/messages/${id}?format=metadata&metadataHeaders=Subject`);
       const date = opDate(subjectOf(meta)), t = +meta.internalDate || 0;
-      if (date && date >= from && date <= to && !skip(date) && !(pick.get(date)?.t >= t)) pick.set(date, { id, t });
+      if (!date) nodate.push({ id, t });
+      else if (date >= from && date <= to && !skip(date) && !(pick.get(date)?.t >= t)) pick.set(date, { id, t });
       progress("emails", ++done, ids.length);
+    });
+    // 3.20.0: no date in the subject → the date in the sheet's title rows (an email dated in its subject wins for the same day)
+    const fromSheet = new Map();
+    nodate.sort((a, b) => b.t - a.t);
+    await pool(nodate, 3, async ({ id }) => {
+      const ops = await readOps(token, id, readXlsx).catch(() => null);
+      const d = ops?.sheetDate;
+      if (d && d >= from && d <= to && !skip(d) && !pick.has(d) && !fromSheet.has(d)) fromSheet.set(d, ops);
     });
     const out = [], list = [...pick]; done = 0;
     await pool(list, 4, async ([date, { id }]) => {
@@ -295,6 +314,7 @@ const ORS = (() => {
       if (ops) out.push({ date, ops });
       progress("sheets", ++done, list.length);
     });
+    for (const [date, ops] of fromSheet) out.push({ date, ops });
     return out.sort((a, b) => (a.date < b.date ? -1 : 1));
   }
 

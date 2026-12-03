@@ -438,6 +438,8 @@ div.orbar { cursor: default; }
 .orseen ul { margin: 6px 0; padding-left: 18px; display: grid; gap: 3px; }
 .orseen p { margin: 4px 0 0; }
 .orrare { margin: 2px 0 0; line-height: 1.4; }
+.stmiss { display: grid; gap: 8px; border-left: 4px solid var(--flag); }
+.stmiss p { margin: 0; font-size: 14px; line-height: 1.45; }
 
 /* 3.15.0: SVG icons in buttons (no emoji icons) */
 .ico { width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; }

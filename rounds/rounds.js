@@ -1063,9 +1063,21 @@ function statPeriod() {
   const label = ST.mode === 'year' ? String(ST.y) : new Date(ST.y, ST.m, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
   return { from, to, label };
 }
+// Weekdays (Mon–Fri) in the period, from the first day with data up to today, that have no data and were not already checked
+// and found without a schedule email (orNone, this device only: holidays, days without surgery).
+const OR_NONE_KEY = 'trieusnote_ttba_ornone';
+let orNone = {}; try { orNone = JSON.parse(localStorage.getItem(OR_NONE_KEY)) || {}; } catch {}
+function statMissing(from, to) {
+  const first = Object.keys(orStats).sort()[0], today = ymd(new Date());
+  if (!first) return [];
+  const out = [], d = new Date((from > first ? from : first) + 'T12:00:00'), end = to < today ? to : today;
+  for (; ymd(d) <= end; d.setDate(d.getDate() + 1)) { const k = ymd(d), w = d.getDay(); if (w && w < 6 && !orStats[k] && !orNone[k]) out.push(k); }
+  return out;
+}
 function renderORStats(box) {
   const { from, to, label } = statPeriod();
   const days = Object.keys(orStats).filter(d => d >= from && d <= to).sort();
+  const missing = statMissing(from, to), dm = k => k.slice(8) + '/' + k.slice(5, 7);
   const tot = Object.fromEntries(ORS.CATS.map(c => [c[0], 0]));
   days.forEach(d => Object.entries(orStats[d].c).forEach(([k, v]) => (tot[k in tot ? k : 'other'] += v)));
   const n = id => tot[id], vasc0 = ORS.CATS.filter(([id]) => id !== 'cardiac' && n(id));
@@ -1120,6 +1132,8 @@ function renderORStats(box) {
       ${tiers.map(([t, l]) => `<div class="ortier"><p class="ortier-h">${t}<small>${l.reduce((a, [id]) => a + n(id), 0)}</small></p>${l.map(([id, lab]) => bar(lab, n(id), max)).join('')}</div>`).join('')}
       ${rare.length ? `<div class="ortier"><p class="ortier-h">Other<small>${nOther}</small></p>${bar('Other vascular', nOther, max)}<p class="small muted orrare">Includes ${rare.map(([id, lab]) => `${esc(lab)} (${n(id)})`).join(', ')}${n('other') ? ` and ${n('other')} other` : ''} — groups with fewer than 1 case a month on average.</p></div>` : ''}</section>${months}`
       : '<p class="empty">No data for this period yet.</p>'}
+    ${missing.length ? `<div class="card stmiss"><p><b>${plural(missing.length, 'weekday')} without data</b> in ${esc(label)}: ${missing.slice(0, 12).map(dm).join(', ')}${missing.length > 12 ? '…' : ''}</p>
+      <button type="button" id="stmiss">Check and add missing days</button></div>` : ''}
     <button type="button" class="ghost" id="stload">${C.groqKey && days.length > aiDays ? `Load ${esc(label)} + regroup by AI` : `Load ${esc(label)} from Gmail`}</button>
     <div id="stmsg"></div>
     <p class="small muted" style="margin:0">${days.length ? `Data for ${plural(days.length, 'day')} (${dmy(new Date(days[0]))} – ${dmy(new Date(days.at(-1)))}): ${aiDays} grouped by AI, ${days.length - aiDays} by keywords${C.groqKey && days.length > aiDays ? ' (the button above reloads these from Gmail and regroups them by AI)' : ''}. ` : ''}Only the number of cases per group is kept for each day, on this device — no names, no diagnoses.</p>`;
@@ -1129,6 +1143,8 @@ function renderORStats(box) {
   document.getElementById('stprev').onclick = () => step(-1);
   document.getElementById('stnext').onclick = () => step(1);
   document.getElementById('stload').onclick = () => googleSignIn(err => (err ? (document.getElementById('stmsg').innerHTML = `<p class="flag">${esc(err)}</p>`) : statLoad(from, to)));
+  const $miss = document.getElementById('stmiss');
+  if ($miss) $miss.onclick = () => googleSignIn(err => (err ? (document.getElementById('stmsg').innerHTML = `<p class="flag">${esc(err)}</p>`) : statLoad(missing[0], missing.at(-1), missing)));
 }
 // --- small hand-drawn charts for the Statistics view (inline SVG / HTML, no library). Complexity tiers = one hue, dark → light. ---
 // 3.16.0: one hue per tier, same as the Schedule groups (teal · ochre · blue; all ≥ 3:1 on the card)
@@ -1179,7 +1195,8 @@ function wireCharts(box) {
   });
 }
 /** Fill in the days of [from, to] not counted yet from the Gmail history (keyword grouping, or the AI result already cached for that text). */
-async function statLoad(from, to) {
+/** missing (optional): the days being checked; those still without data afterwards had no schedule email → remembered in orNone. */
+async function statLoad(from, to, missing) {
   const say = h => { const m = document.getElementById('stmsg'); if (m) m.innerHTML = h; };
   const end = ymd(new Date(Date.now() + 864e5)); if (to > end) to = end;
   const btn = document.getElementById('stload'); if (btn) btn.disabled = true;
@@ -1190,7 +1207,10 @@ async function statLoad(from, to) {
     const res = window.__TTBA_OR_RANGE_MOCK__ ? await window.__TTBA_OR_RANGE_MOCK__(opts) : await ORS.fetchRange(opts); // mock for tests only
     const aiErr = C.groqKey && res.length ? await orCatBatch(res.flatMap(r => r.ops), (k, n, wait) => say(`<p class="small muted">Grouping with AI ${k}/${n} operations…${wait ? ` (free-tier limit: waiting ${wait} s)` : ''}</p>`)) : '';
     res.forEach(({ date, ops }) => { let ai = !!C.groqKey; ops.forEach(op => { const x = orAiCache[orKey(op)]; if (x?.cat) op.cat = x.cat; else ai = false; }); statPut(date, ops, ai); });
+    let none = 0;
+    if (missing && !aiErr) { missing.forEach(d => { if (!orStats[d]) { orNone[d] = Date.now(); none++; } }); try { localStorage.setItem(OR_NONE_KEY, JSON.stringify(orNone)); } catch {} }
     if (location.hash === '#or' && orView === 'stats') renderOR();
+    if (none) setTimeout(() => document.getElementById('stmsg')?.insertAdjacentHTML('beforeend', `<p class="small muted">${plural(none, 'day')} had no schedule email (holiday or no surgery) — marked as checked.</p>`), 0);
     say(`<p class="small muted">${res.length ? `✓ Loaded ${plural(res.length, 'day')}${C.groqKey ? ' and grouped them by AI' : ''}.` : 'Nothing new: every schedule email in this period is already counted.'}</p>${aiErr ? `<p class="flag">AI grouping stopped (${esc(aiErr)}); the rest are grouped by keywords. Tap Load again later to finish.</p>` : ''}`);
   } catch (e) {
     if (e.status === 401) { Gtok.token = ''; try { localStorage.removeItem('rounds_gtok'); sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); say('<p class="flag">Google sign-in expired. Tap Load again.</p>'); }

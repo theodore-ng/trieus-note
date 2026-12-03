@@ -97,6 +97,13 @@ const expired = () => {
    One row per case, data = the whole case. The most recently updated copy wins. A case that was synced before (_s)
    but is no longer on Supabase was deleted on another device → delete it here. Sample (demo) cases never sync. */
 const WARD_ID = '__ward'; // special ttba_cases row holding the room list
+// 3.14.6: special row holding the settings that follow the account (API key, Google IDs…), so every signed-in device gets them.
+// Only the owner can read it (RLS). Speech recognition stays per device (iPhone vs computer).
+const CFG_ID = '__cfg', CFG_SYNC = ['groqKey', 'model', 'glossary', 'gClientId', 'gCalendarId', 'orDays', 'keepDays'];
+const cfgData = () => ({ ...Object.fromEntries(CFG_SYNC.map(k => [k, C[k]])), updated: C.cfgUpdated || 0 });
+/** Settings changed by the user on this device: stamp them and send them to the account. */
+const touchCfg = () => { C.cfgUpdated = Date.now(); saveCfg(); Sync.soon(); };
+if (!C.cfgUpdated && C.groqKey) C.cfgUpdated = 1; // set before 3.14.6: oldest possible, so a copy already in the account wins
 const Sync = {
   sb: typeof TN !== 'undefined' ? TN.sb : null, user: null, state: 'off', err: '', snap: {}, timer: 0, busy: null,
   body: c => { const { _s, ...rest } = c; return JSON.stringify(rest); },
@@ -119,6 +126,7 @@ const Sync = {
         const ts = new Map(meta.map(r => [r.id, Date.parse(String(r.updated_at).replace(/(\.\d{3})\d+/, '$1'))])); // ms precision (older Safari rejects 6 decimals)
         const local = new Map(S.cases.map(c => [c.id, c]));
         const need = meta.map(r => r.id).filter(id => id === WARD_ID ? ts.get(id) > (S.ward.updated || 0)
+          : id === CFG_ID ? ts.get(id) > (C.cfgUpdated || 0)
           : local.has(id) ? ts.get(id) > local.get(id).updated : !S.gone.includes(id));
         const full = new Map();
         for (let i = 0; i < need.length; i += 100) {
@@ -129,6 +137,12 @@ const Sync = {
         const wr = full.get(WARD_ID);
         if (wr && (wr.updated || 0) > (S.ward.updated || 0)) S.ward = wr;
         if (ts.has(WARD_ID) && ts.get(WARD_ID) === (S.ward.updated || 0)) this.snap[WARD_ID] = JSON.stringify(S.ward);
+        const cr = full.get(CFG_ID);
+        if (cr && (cr.updated || 0) > (C.cfgUpdated || 0)) {
+          CFG_SYNC.forEach(k => { if (k in cr) C[k] = cr[k]; });
+          C.cfgUpdated = cr.updated; saveCfg(); setTimeout(() => Cred.check(), 0);
+        }
+        if (ts.has(CFG_ID) && ts.get(CFG_ID) === (C.cfgUpdated || 0)) this.snap[CFG_ID] = JSON.stringify(cfgData());
         const out = [];
         for (const c of S.cases) {
           const r = full.get(c.id);
@@ -136,7 +150,7 @@ const Sync = {
           else if (ts.has(c.id)) out.push(r && r.updated > c.updated ? { ...r, _s: 1 } : c);
           // otherwise: synced before but gone from Supabase → deleted on another device
         }
-        for (const [id, r] of full) if (id !== WARD_ID && !local.has(id)) out.push({ ...r, _s: 1 });
+        for (const [id, r] of full) if (id !== WARD_ID && id !== CFG_ID && !local.has(id)) out.push({ ...r, _s: 1 });
         S.cases = out;
         for (const c of out) if (c._s && ts.get(c.id) === c.updated) this.snap[c.id] = this.body(c);
         this.state = 'on'; this.err = '';
@@ -169,6 +183,11 @@ const Sync = {
         const { error } = await this.sb.from('ttba_cases').upsert([{ id: WARD_ID, user_id: this.user.id, data: S.ward, updated_at: new Date(S.ward.updated).toISOString() }]);
         if (error) throw error;
         this.snap[WARD_ID] = JSON.stringify(S.ward);
+      }
+      if (C.cfgUpdated && this.snap[CFG_ID] !== JSON.stringify(cfgData())) {
+        const { error } = await this.sb.from('ttba_cases').upsert([{ id: CFG_ID, user_id: this.user.id, data: cfgData(), updated_at: new Date(C.cfgUpdated).toISOString() }]);
+        if (error) throw error;
+        this.snap[CFG_ID] = JSON.stringify(cfgData());
       }
       this.state = 'on'; this.err = '';
     } catch (e) { this.state = 'err'; this.err = e.message || String(e); }
@@ -1740,7 +1759,7 @@ function renderSettings() {
     ${sec('ai', 'AI · Groq', C.groqKey ? 'Key set · ' + esc((MODELS.find(m => m[0] === C.model) || [, C.model])[1]) : 'No key yet', !C.groqKey)}
       <label>Groq API key (free)
         <div class="row"><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_…" class="grow" value="${esc(C.groqKey)}"><button type="button" id="show" class="ghost">Show</button></div>
-        <small>Stored only in this device's browser. Patient names are masked before sending. Do not use the key on a shared device.</small>
+        <small>${Sync.user ? 'Saved on this device and in your Trieu&#39;s Note account (only you can read it), so every device you sign in on gets it.' : 'Stored on this device only — sign in to Trieu&#39;s Note to keep it in your account for every device.'} Patient names are masked before sending. Do not use the key on a shared device.</small>
       </label>
       <div class="row"><button type="button" id="test">Test key</button><a class="ghost btnlink" href="https://console.groq.com/keys" target="_blank" rel="noopener">Get a free key ↗</a><span id="testres" class="small muted"></span></div>
       <details class="small keyhelp"${C.groqKey ? '' : ' open'} id="keyhelp"><summary><b>How to get a free Groq key (about 1 minute)</b></summary><ol>
@@ -1801,11 +1820,12 @@ function renderSettings() {
   const $k = document.getElementById('key');
   document.getElementById('show').onclick = e => { $k.type = $k.type === 'password' ? 'text' : 'password'; e.target.textContent = $k.type === 'password' ? 'Show' : 'Hide'; };
   const collect = () => { C.groqKey = $k.value.trim(); C.model = document.getElementById('model').value; C.glossary = document.getElementById('gloss').value; C.keepDays = Math.max(0, parseInt(document.getElementById('keep').value, 10) || 0); C.stt = document.getElementById('stt').value; saveCfg(); };
-  document.getElementById('saveset').onclick = () => { collect(); toast('Settings saved'); Cred.check(); };
-  document.getElementById('savekeep').onclick = () => { collect(); toast('Saved'); renderSettings(); };
+  const where = () => (Sync.user ? ' — also saved to your account' : '');
+  document.getElementById('saveset').onclick = () => { collect(); touchCfg(); toast('Settings saved' + where()); Cred.check(); };
+  document.getElementById('savekeep').onclick = () => { collect(); touchCfg(); toast('Saved' + where()); renderSettings(); };
   document.getElementById('saveor').onclick = () => {
     C.gClientId = document.getElementById('gcid').value.trim(); C.gCalendarId = document.getElementById('gcal').value.trim() || 'primary';
-    C.orDays = Math.min(30, Math.max(1, parseInt(document.getElementById('ordays').value, 10) || 2)); saveCfg(); Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); orPreload(); toast('Saved');
+    C.orDays = Math.min(30, Math.max(1, parseInt(document.getElementById('ordays').value, 10) || 2)); touchCfg(); Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); orPreload(); toast('Saved');
   };
   document.getElementById('test').onclick = async () => {
     collect();

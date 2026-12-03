@@ -2,6 +2,9 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.14.6 – 03/12/2026
+- Rounds: cài đặt đi theo tài khoản. Khi đã đăng nhập Trieu's Note, khóa Groq, model, từ điển cá nhân, Google Client ID, Calendar ID, số ngày đọc lịch và số ngày tự xóa được lưu vào tài khoản (dòng `__cfg` của bảng `ttba_cases`, chỉ chủ tài khoản đọc được) khi bấm Save trong Settings; máy nào đăng nhập cũng tự nhận. Bản sửa sau cùng được giữ; máy đã có khóa từ trước tự đưa lên nếu tài khoản chưa có. Cách nhận giọng nói (Whisper / iPhone) vẫn riêng từng máy.
+
 ## 3.14.5 – 03/12/2026
 - Rounds › OR › Statistics (chế độ Year): nhóm có trung bình dưới 1 ca/tháng (vd dưới 6 ca trong 6 tháng; số tháng = số tháng có dữ liệu trong năm) được gộp vào "Other vascular", ở cả danh sách tổng kết và bảng nhiệt, kèm dòng ghi các nhóm đã gộp và số ca. Cột chồng theo mức phức tạp vẫn tính mỗi ca vào đúng mức của nó. Chế độ Month không gộp.
 

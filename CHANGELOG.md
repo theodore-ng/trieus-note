@@ -2,6 +2,13 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.15.0 – 03/12/2026
+Diện mạo mới cho toàn bộ Trieu's Note theo bản review bằng skill ui-ux-pro-max (người dùng chọn phương án B "Clinical calm").
+- Bảng màu: màu nhấn teal `#0f6b66` (nhóm bảng màu y khoa của skill) trên nền giấy kem; mọi màu chữ đạt WCAG AA (≥ 4,5:1 trên nền và thẻ: chữ phụ, xanh tăng, đỏ giảm, cam cảnh báo đều đậm hơn), màu biểu đồ và viền ô nhập ≥ 3:1 (token mới `--field` cho viền ô nhập; `--line` chỉ cho đường kẻ). Trang Procedures và biểu đồ Statistics của Rounds theo cùng bảng màu.
+- Góc vuông: thẻ, ô nhập, nút, bảng, hộp thoại chuyển từ bo tròn sang góc gần vuông (2px), hợp với chất giấy in; các hình tròn (số giường, nút ⋯, nút ghi âm, chấm màu) giữ nguyên.
+- Vòng focus rõ khi dùng bàn phím ở mọi nút và link; tôn trọng cài đặt "Giảm chuyển động" của hệ thống.
+- Rounds: icon micro SVG thay cho emoji 🎤; nút micro ở thanh lệnh có nhãn cho VoiceOver.
+
 ## 3.14.6 – 03/12/2026
 - Rounds: cài đặt đi theo tài khoản. Khi đã đăng nhập Trieu's Note, khóa Groq, model, từ điển cá nhân, Google Client ID, Calendar ID, số ngày đọc lịch và số ngày tự xóa được lưu vào tài khoản (dòng `__cfg` của bảng `ttba_cases`, chỉ chủ tài khoản đọc được) khi bấm Save trong Settings; máy nào đăng nhập cũng tự nhận. Bản sửa sau cùng được giữ; máy đã có khóa từ trước tự đưa lên nếu tài khoản chưa có. Cách nhận giọng nói (Whisper / iPhone) vẫn riêng từng máy.
 

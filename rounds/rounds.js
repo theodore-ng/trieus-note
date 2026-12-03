@@ -433,21 +433,26 @@ const TAB_ICON = {
 };
 const appTabs = cur => `<nav class="apptabs" role="tablist">${APP_TABS.map(([h, l]) => `<button type="button" role="tab" data-h="${h}" aria-selected="${h === cur}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${TAB_ICON[h]}</svg><span>${l}</span></button>`).join('')}</nav>`;
 const wireTabs = () => $app.querySelectorAll('.apptabs [data-h]').forEach(b => (b.onclick = () => go(b.dataset.h)));
-// shared 🎤 button: tap to speak, tap again to stop; text is appended to $t
-function wireMic($mic, $t, off = '🎤 Speak', on = '■ Stop') {
+// 3.15.0: SVG icons instead of emoji (consistent stroke with the bottom tab bar; decorative, the button text / aria-label names it)
+const ICON = {
+  mic: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>',
+  stop: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>',
+};
+// shared mic button: tap to speak, tap again to stop; text is appended to $t
+function wireMic($mic, $t, off = ICON.mic + ' Speak', on = ICON.stop + ' Stop') {
   if (!$mic) return;
   $mic.onclick = async () => {
     if (Dict.pending) return;
-    if (Dict.active) { $mic.classList.remove('on'); $mic.textContent = off; await micText($t); $t.dispatchEvent(new Event('input')); return; }
+    if (Dict.active) { $mic.classList.remove('on'); $mic.innerHTML = off; await micText($t); $t.dispatchEvent(new Event('input')); return; }
     const base = $t.dataset.base = $t.value.trim();
-    const ok = await Dict.start((fin, interim, failed) => { $t.value = joinText(base, joinText(fin, interim)); $t.dispatchEvent(new Event('input')); if (failed) { $mic.classList.remove('on'); $mic.textContent = off; } });
-    if (ok) { $mic.classList.add('on'); $mic.textContent = on; }
+    const ok = await Dict.start((fin, interim, failed) => { $t.value = joinText(base, joinText(fin, interim)); $t.dispatchEvent(new Event('input')); if (failed) { $mic.classList.remove('on'); $mic.innerHTML = off; } });
+    if (ok) { $mic.classList.add('on'); $mic.innerHTML = on; }
   };
 }
 // stop dictation (if running) and return the field's text; the field becomes base + final transcript
 const micText = async $t => {
   if (Dict.active) {
-    document.querySelectorAll('.on').forEach(x => { x.classList.remove('on'); if (/Stop/.test(x.textContent)) x.textContent = '🎤 Speak'; });
+    document.querySelectorAll('.on').forEach(x => { x.classList.remove('on'); if (/Stop/.test(x.textContent)) x.innerHTML = ICON.mic + ' Speak'; });
     const add = await Dict.stop(); $t.value = joinText($t.dataset.base ?? '', add);
   }
   return $t.value.trim();
@@ -1016,7 +1021,7 @@ function renderORStats(box) {
   document.getElementById('stload').onclick = () => googleSignIn(err => (err ? (document.getElementById('stmsg').innerHTML = `<p class="flag">${esc(err)}</p>`) : statLoad(from, to)));
 }
 // --- small hand-drawn charts for the Statistics view (inline SVG / HTML, no library). Complexity tiers = one hue, dark → light. ---
-const TIERS = [['Major', '#8f3c1c'], ['Intermediate', '#c4683f'], ['Minor', '#e2a27f']];
+const TIERS = [['Major', '#0b4f4b'], ['Intermediate', '#2f8a83'], ['Minor', '#7fbab2']];
 const tierVals = c => { const v = [0, 0, 0]; Object.entries(c).forEach(([k, n]) => { const t = (ORS.CATS.find(x => x[0] === k) || ORS.CATS.find(x => x[0] === 'other'))[2], i = TIERS.findIndex(x => x[0] === t); if (i >= 0) v[i] += n; }); return v; };
 const chartCard = (title, body, legend = true) => `<section class="card stchart"><p class="ortier-h">${title}</p>${legend ? `<p class="stlegend">${TIERS.map(([t, col]) => `<span><i style="background:${col}"></i>${t}</span>`).join('')}</p>` : ''}${body}</section>`;
 const CHART_TIP = {}; // chart id → tooltip text per mark
@@ -1245,7 +1250,7 @@ function renderLayout() {
       <div class="card cmd">
         <b>Say or type the layout</b>
         <textarea id="laytxt" rows="3" placeholder="“Phòng 201 đến 205, mỗi phòng 6 giường chia 2 dãy” · “Phòng 203 chỉ có 4 giường một dãy” · “Bỏ phòng 204, đưa phòng 205 lên đầu”"></textarea>
-        <div class="row">${canDictate() ? '<button type="button" class="ghost" id="laymic">🎤 Speak</button>' : ''}<button type="button" class="grow" id="laygo">Understand →</button></div>
+        <div class="row">${canDictate() ? `<button type="button" class="ghost" id="laymic">${ICON.mic} Speak</button>` : ''}<button type="button" class="grow" id="laygo">Understand →</button></div>
         <p class="small muted" style="margin:0">The AI fills in the table below; check it, then tap Save. Rooms have a number only; each room has 1 or 2 rows of beds, numbered on from row 1.</p>
       </div>
       ${hieu ? `<div class="notice small"><b>Understood:</b> <span lang="vi">${esc(hieu)}</span></div>` : ''}
@@ -1414,16 +1419,16 @@ function renderBed(rid, b) {
   document.querySelector('.dock')?.remove();
   const bar = document.createElement('div');
   bar.className = 'dock cmdbar';
-  bar.innerHTML = `<div class="cmdin"><textarea id="cmdtxt" rows="1" placeholder="Command for bed ${b}…" aria-label="Command for this bed"></textarea>${canDictate() ? '<button type="button" class="ghost" id="cmdmic">🎤</button>' : ''}<button type="button" id="cmdgo">Go</button></div>`;
+  bar.innerHTML = `<div class="cmdin"><textarea id="cmdtxt" rows="1" placeholder="Command for bed ${b}…" aria-label="Command for this bed"></textarea>${canDictate() ? `<button type="button" class="ghost" id="cmdmic" aria-label="Dictate a command">${ICON.mic}</button>` : ''}<button type="button" id="cmdgo">Go</button></div>`;
   document.body.append(bar);
   const $t = bar.querySelector('#cmdtxt'), $mic = bar.querySelector('#cmdmic');
   const key = rid + '/' + b, fit = () => { $t.style.height = 'auto'; $t.style.height = Math.min($t.scrollHeight + 2, 120) + 'px'; $t.style.overflowY = $t.scrollHeight > 118 ? 'auto' : 'hidden'; };
   $t.value = cmdDraft[key] || ''; // a sync redraw must not lose a half-typed command
   $t.addEventListener('input', () => { cmdDraft[key] = $t.value; fit(); });
   fit();
-  wireMic($mic, $t, '🎤', '■');
+  wireMic($mic, $t, ICON.mic, ICON.stop);
   bar.querySelector('#cmdgo').onclick = async () => {
-    const text = await micText($t); if ($mic) { $mic.classList.remove('on'); $mic.textContent = '🎤'; }
+    const text = await micText($t); if ($mic) { $mic.classList.remove('on'); $mic.innerHTML = ICON.mic; }
     if (!text) return toast('Say or type a command first');
     const busy = busyBox('The AI is reading the command…');
     try { pending = await interpret(rid, b, text); pending.text = text; $t.value = ''; delete cmdDraft[key]; fit(); drawPreview(); }
@@ -1634,12 +1639,12 @@ function paneReview(c, $p) {
   const nEmpty = FKEYS.filter(k => !c.form[k].trim()).length;
   const newSegs = c.segs.length - (m.segCount || 0);
   $p.innerHTML = `
-    <div class="notice">${nEmpty ? `<b>${nEmpty} empty field${nEmpty > 1 ? 's' : ''}</b> (yellow) — tap 🎤 to dictate straight into a field, or type. ` : ''}${flags.length ? `<b>${flags.length} item${flags.length > 1 ? 's' : ''} to check</b> (orange). ` : ''}ICD-10 codes are suggestions only — confirm them. The summary text stays in Vietnamese.${newSegs > 0 ? ` <b>${newSegs} new segment${newSegs > 1 ? 's' : ''}</b> not organised yet.` : ''}</div>
+    <div class="notice">${nEmpty ? `<b>${nEmpty} empty field${nEmpty > 1 ? 's' : ''}</b> (yellow) — tap the mic to dictate straight into a field, or type. ` : ''}${flags.length ? `<b>${flags.length} item${flags.length > 1 ? 's' : ''} to check</b> (orange). ` : ''}ICD-10 codes are suggestions only — confirm them. The summary text stays in Vietnamese.${newSegs > 0 ? ` <b>${newSegs} new segment${newSegs > 1 ? 's' : ''}</b> not organised yet.` : ''}</div>
     ${norm.length ? `<details class="norm"><summary>Normalised terms (${norm.length})</summary><ul>${norm.map(n => `<li>“${esc(n.goc)}” → <b>${esc(n.chuan)}</b></li>`).join('')}</ul></details>` : ''}
     <div class="fields">${FIELDS.map(([k, , , t, h]) => {
       const fl = flags.filter(f => f.muc === k);
       return `<div class="field${c.form[k].trim() ? '' : ' blank'}" data-k="${k}">
-        <div class="fh"><b>${esc(t)}${h ? `<small>${esc(h)}</small>` : ''}</b>${k === 'mach_mau' && typeof PAD !== 'undefined' ? '<button class="padbtn" type="button">Staging</button>' : ''}${canDictate() ? `<button class="mic" type="button" aria-label="Dictate into ${esc(t)}">🎤</button>` : ''}</div>
+        <div class="fh"><b>${esc(t)}${h ? `<small>${esc(h)}</small>` : ''}</b>${k === 'mach_mau' && typeof PAD !== 'undefined' ? '<button class="padbtn" type="button">Staging</button>' : ''}${canDictate() ? `<button class="mic" type="button" aria-label="Dictate into ${esc(t)}">${ICON.mic}</button>` : ''}</div>
         <textarea aria-label="${esc(t)}" placeholder="Empty — dictate or type">${esc(c.form[k])}</textarea>
         ${k === 'mach_mau' ? '<div class="padbox" hidden></div>' : ''}
         ${fl.length ? `<div class="flags">${fl.map(f => `<div class="flag"><b>Check:</b> ${esc(f.noi_dung)} — ${esc(f.ly_do)}</div>`).join('')}</div>` : ''}

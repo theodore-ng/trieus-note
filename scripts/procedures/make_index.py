@@ -22,7 +22,7 @@ head = f'''<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#f2ede2">
+<meta name="theme-color" content="#f4efe4">
 <meta name="color-scheme" content="light">
 <link rel="icon" href="../logo.svg?v={v}" type="image/svg+xml">
 <link rel="icon" href="../favicon-32.png?v={v}" type="image/png" sizes="32x32">

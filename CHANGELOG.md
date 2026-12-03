@@ -2,6 +2,10 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.17.0 – 03/12/2026
+- Rounds › OR › Statistics: thống kê lưu vào tài khoản (dòng `__orstats` của Supabase, chỉ số ca theo nhóm mỗi ngày — không tên, không chẩn đoán), nên mọi máy đã đăng nhập thấy ngay lịch sử, không phải tải lại từ Gmail trên điện thoại. Gộp theo ngày: ngày do AI phân nhóm thắng ngày phân nhóm theo từ khóa.
+- Settings › Data: nút **Import OR statistics (.json)** để nạp thống kê lịch sử được tính sẵn trên máy tính (script riêng ngoài repo đọc Gmail chỉ-đọc + Excel, phân nhóm sẵn); chỉ nhận ngày và nhóm hợp lệ.
+
 ## 3.16.2 – 03/12/2026
 - Rounds › OR › Schedule: mục Tomorrow chỉ hiện khi đã có lịch mổ ngày mai; chưa có email lịch thì ẩn hẳn (vẫn tự kiểm tra Gmail ở nền, có lịch thì hiện ra).
 

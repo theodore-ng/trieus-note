@@ -103,7 +103,10 @@ const CFG_ID = '__cfg', CFG_SYNC = ['groqKey', 'model', 'glossary', 'gClientId',
 const cfgData = () => ({ ...Object.fromEntries(CFG_SYNC.map(k => [k, C[k]])), updated: C.cfgUpdated || 0 });
 /** Settings changed by the user on this device: stamp them and send them to the account. */
 const touchCfg = () => { C.cfgUpdated = Date.now(); saveCfg(); Sync.soon(); };
-if (!C.cfgUpdated && C.groqKey) C.cfgUpdated = 1; // set before 3.14.6: oldest possible, so a copy already in the account wins
+if (!C.cfgUpdated && C.groqKey) C.cfgUpdated = 1;
+// 3.17.0: special row holding the OR statistics (per day only the number of cases per category — no names, no diagnoses),
+// so every device shows the history at once instead of pulling it from Gmail again. Days merge: an AI-grouped day beats a keyword one.
+const ORSTATS_ID = '__orstats'; // set before 3.14.6: oldest possible, so a copy already in the account wins
 const Sync = {
   sb: typeof TN !== 'undefined' ? TN.sb : null, user: null, state: 'off', err: '', snap: {}, timer: 0, busy: null,
   body: c => { const { _s, ...rest } = c; return JSON.stringify(rest); },
@@ -127,6 +130,7 @@ const Sync = {
         const local = new Map(S.cases.map(c => [c.id, c]));
         const need = meta.map(r => r.id).filter(id => id === WARD_ID ? ts.get(id) > (S.ward.updated || 0)
           : id === CFG_ID ? ts.get(id) > (C.cfgUpdated || 0)
+          : id === ORSTATS_ID ? ts.get(id) !== statSynced()
           : local.has(id) ? ts.get(id) > local.get(id).updated : !S.gone.includes(id));
         const full = new Map();
         for (let i = 0; i < need.length; i += 100) {
@@ -143,6 +147,9 @@ const Sync = {
           C.cfgUpdated = cr.updated; saveCfg(); setTimeout(() => Cred.check(), 0);
         }
         if (ts.has(CFG_ID) && ts.get(CFG_ID) === (C.cfgUpdated || 0)) this.snap[CFG_ID] = JSON.stringify(cfgData());
+        const sr = full.get(ORSTATS_ID);
+        if (sr) statMerge(sr.days, false);
+        if (sr) { statSynced(ts.get(ORSTATS_ID)); this.snap[ORSTATS_ID] = JSON.stringify(sr.days); } // differs from ours → pushed below
         const out = [];
         for (const c of S.cases) {
           const r = full.get(c.id);
@@ -150,7 +157,7 @@ const Sync = {
           else if (ts.has(c.id)) out.push(r && r.updated > c.updated ? { ...r, _s: 1 } : c);
           // otherwise: synced before but gone from Supabase → deleted on another device
         }
-        for (const [id, r] of full) if (id !== WARD_ID && id !== CFG_ID && !local.has(id)) out.push({ ...r, _s: 1 });
+        for (const [id, r] of full) if (id !== WARD_ID && id !== CFG_ID && id !== ORSTATS_ID && !local.has(id)) out.push({ ...r, _s: 1 });
         S.cases = out;
         for (const c of out) if (c._s && ts.get(c.id) === c.updated) this.snap[c.id] = this.body(c);
         this.state = 'on'; this.err = '';
@@ -188,6 +195,12 @@ const Sync = {
         const { error } = await this.sb.from('ttba_cases').upsert([{ id: CFG_ID, user_id: this.user.id, data: cfgData(), updated_at: new Date(C.cfgUpdated).toISOString() }]);
         if (error) throw error;
         this.snap[CFG_ID] = JSON.stringify(cfgData());
+      }
+      if (Object.keys(orStats).length && this.snap[ORSTATS_ID] !== JSON.stringify(orStats)) {
+        const now = Date.now();
+        const { error } = await this.sb.from('ttba_cases').upsert([{ id: ORSTATS_ID, user_id: this.user.id, data: { days: orStats, updated: now }, updated_at: new Date(now).toISOString() }]);
+        if (error) throw error;
+        this.snap[ORSTATS_ID] = JSON.stringify(orStats); statSynced(now);
       }
       this.state = 'on'; this.err = '';
     } catch (e) { this.state = 'err'; this.err = e.message || String(e); }
@@ -913,10 +926,31 @@ const plural = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
 // ---------- OR statistics: per operating day ONLY the number of cases per category (no names, no diagnosis text), kept on this device ----------
 const OR_STATS_KEY = 'trieusnote_ttba_orstats';
 let orStats = {}; try { orStats = JSON.parse(localStorage.getItem(OR_STATS_KEY)) || {}; } catch {}
+// updated_at of the account copy last merged or sent: a different one on Supabase = another device changed it → fetch and merge
+const OR_STATS_SYNC = 'trieusnote_ttba_orstats_sync';
+function statSynced(t) { if (t === undefined) { try { return +(localStorage.getItem(OR_STATS_SYNC) || 0); } catch { return 0; } } try { localStorage.setItem(OR_STATS_SYNC, String(t)); } catch {} }
+function statSave() {
+  try { localStorage.setItem(OR_STATS_KEY, JSON.stringify(orStats)); } catch {}
+  Sync.soon();
+}
 function statPut(date, ops, ai) {
   const c = {}; ops.forEach(op => { const k = orCat(op); c[k] = (c[k] || 0) + 1; });
   orStats[date] = { c, ...(ai ? { ai: 1 } : {}) };
-  try { localStorage.setItem(OR_STATS_KEY, JSON.stringify(orStats)); } catch {}
+  statSave();
+}
+/** Merge days from the account or an imported file. force = the file wins for every day it has; otherwise a day is taken
+    when missing here or when it is AI-grouped and ours is not. Only well-formed days are taken. Returns the number of days taken. */
+const STAT_DAY = /^\d{4}-\d{2}-\d{2}$/;
+function statMerge(days, force) {
+  let n = 0;
+  for (const [d, v] of Object.entries(days || {})) {
+    if (!STAT_DAY.test(d) || !v || typeof v.c !== 'object') continue;
+    const c = Object.fromEntries(Object.entries(v.c).filter(([k, x]) => ORS.CATS.some(z => z[0] === k) && Number.isInteger(x) && x > 0 && x < 500));
+    const cur = orStats[d];
+    if (force || !cur || (v.ai && !cur.ai)) { orStats[d] = { c, ...(v.ai ? { ai: 1 } : {}) }; n++; }
+  }
+  if (n) statSave();
+  return n;
 }
 Object.entries(orCache).forEach(([d, h]) => !orStats[d] && h.ops && statPut(d, h.ops, h.ai)); // days loaded before 3.14.0
 
@@ -1896,6 +1930,8 @@ function renderSettings() {
         <small>Counted from the last edit; 0 = never.</small>
       </label>
       <button type="button" id="savekeep">Save</button>
+      <p class="small muted" style="margin:6px 0 0">OR statistics: ${Object.keys(orStats).length} days${Sync.user ? ', saved to your account' : ' on this device'}.</p>
+      <button type="button" class="ghost" id="statimp">Import OR statistics (.json)</button><input type="file" id="statfile" accept=".json,application/json" hidden>
       <button type="button" id="wipe" class="danger">Delete all cases (${S.cases.length})</button>
     </div></details>`;
   wireTabs();
@@ -1905,6 +1941,13 @@ function renderSettings() {
   const collect = () => { C.groqKey = $k.value.trim(); C.model = document.getElementById('model').value; C.glossary = document.getElementById('gloss').value; C.keepDays = Math.max(0, parseInt(document.getElementById('keep').value, 10) || 0); C.stt = document.getElementById('stt').value; saveCfg(); };
   const where = () => (Sync.user ? ' — also saved to your account' : '');
   document.getElementById('saveset').onclick = () => { collect(); touchCfg(); toast('Settings saved' + where()); Cred.check(); };
+  const $sf = document.getElementById('statfile');
+  document.getElementById('statimp').onclick = () => $sf.click();
+  $sf.onchange = async () => {
+    const f = $sf.files[0]; if (!f) return;
+    try { const j = JSON.parse(await f.text()); const n = statMerge(j.days || j, true); toast(n ? `Imported ${plural(n, 'day')} of OR statistics` + where() : 'No valid days in this file'); renderSettings(); }
+    catch (e) { toast('Not a statistics file: ' + e.message); }
+  };
   document.getElementById('savekeep').onclick = () => { collect(); touchCfg(); toast('Saved' + where()); renderSettings(); };
   document.getElementById('saveor').onclick = () => {
     C.gClientId = document.getElementById('gcid').value.trim(); C.gCalendarId = document.getElementById('gcal').value.trim() || 'primary';

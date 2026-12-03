@@ -890,24 +890,34 @@ function renderOR() {
     <p class="small muted" style="margin:0">Read from the “lịch mổ” emails in your Gmail (Pt tim cases only). Patient names stay on this device: only the diagnosis and operation text (names removed) go to the AI, and Calendar events have no names. Lists are kept on this device for 7 days; the Statistics tab keeps only case counts.</p>`;
   document.getElementById('orsync').onclick = orButton; orBtnState();
   box.querySelectorAll('.orgrp li').forEach(li => { const v = li.querySelector('.orvi'); if (v.childElementCount) li.onclick = () => (v.hidden = !v.hidden); });
-  document.getElementById('orload').onclick = () => googleSignIn(err => (err ? (document.getElementById('orday-' + days[0].date).innerHTML = `<p class="flag">${esc(err)}</p>`) : days.forEach(x => orFetch(x.date))));
+  document.getElementById('orload').onclick = () => googleSignIn(err => (err ? (document.getElementById('orday-' + days[0].date).innerHTML = `<p class="flag">${esc(err)}</p>`) : days.reduce((p, x) => p.then(() => orFetch(x.date)), Promise.resolve())));
   days.forEach(({ date }) => { if (!orCache[date] && gOk()) orFetch(date); else if (orCache[date]) orReEnrich(date); });
 }
+const orBusy = new Set(); // dates being fetched (a re-render must not start a second fetch for the same day)
 async function orFetch(date) {
-  const box = document.getElementById('orday-' + date); if (!box) return;
-  box.innerHTML = '<p class="small muted">Reading the schedule email…</p>';
+  if (orBusy.has(date)) return;
+  // the page may be re-rendered while waiting (the other day finished first): always write into the box that is on screen now
+  const put = h => { const b = document.getElementById('orday-' + date); if (b) b.innerHTML = h; };
+  orBusy.add(date);
+  put('<p class="small muted">Reading the schedule email…' + (C.groqKey ? ' Grouping and translating with AI…' : '') + '</p>');
   try {
     await loadScript(XLSX_URL);
-    box.innerHTML += C.groqKey ? '<p class="small muted">Grouping and translating with AI…</p>' : '';
     let r;
-    if (window.__TTBA_OR_MOCK__) { r = await window.__TTBA_OR_MOCK__(date); if (r) { r.ops = await ORS.enrichSafe(r.ops, orAI()); r.ai = !!r.ops.ai; r.aiError = r.ops.aiError; } } // mock for tests only
+    if (window.__TTBA_OR_MOCK__) { r = await window.__TTBA_OR_MOCK__(date); if (r?.ops) { r.ops = await ORS.enrichSafe(r.ops, orAI()); r.ai = !!r.ops.ai; r.aiError = r.ops.aiError; } } // mock for tests only
     else r = await ORS.fetchDay({ token: Gtok.token, date, readXlsx, enrich: orAI() });
-    if (!r) { box.innerHTML = '<p class="empty">No schedule email for this date in Gmail yet.</p>'; return; }
-    orStore(date, r.ops, r.ai, r.aiError, r.headers || r.ops.headers); if (location.hash === '#or' && orView === 'sched') renderOR();
+    if (!r?.ops) { put(orNoneHtml(date, r?.seen)); return; }
+    orStore(date, r.ops, r.ai, r.aiError, r.headers || r.ops.headers);
+    orBusy.delete(date); if (location.hash === '#or' && orView === 'sched') renderOR();
   } catch (e) {
-    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); box.innerHTML = '<p class="flag">Google sign-in expired. Tap Reload again.</p>'; }
-    else box.innerHTML = `<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.message)}</p>`;
-  }
+    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); put('<p class="flag">Google sign-in expired. Tap Reload again.</p>'); }
+    else put(`<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.message)}</p>`);
+  } finally { orBusy.delete(date); }
+}
+/** No email for this date: list the schedule emails Gmail returned (last 7 days) and the date read from each subject. */
+function orNoneHtml(date, seen) {
+  const d = x => (x ? x.split('-').reverse().join('/') : 'no date found');
+  if (!seen) return '<p class="empty">No schedule email for this date in Gmail yet.</p>';
+  return `<p class="empty">No schedule email for ${d(date)} in Gmail yet.</p>${seen.length ? `<details class="small orseen"><summary>Schedule emails found in the last 7 days (${seen.length})</summary><ul>${seen.map(x => `<li><b>${d(x.date)}</b>${x.noSheet ? ' · no Excel attachment' : ''} — ${esc(x.subject || '(no subject)')}</li>`).join('')}</ul><p class="muted">If one of these is for ${d(date)} but shows another date or “no date found”, send its subject so the app can read it.</p></details>` : '<p class="small muted">Gmail returned no “lịch mổ” email with an Excel file in the last 7 days.</p>'}`;
 }
 
 // Statistics view: a month or a year; vascular cases by category (cardiac apart), operating days, and for a year the cases per month.

@@ -5,7 +5,7 @@
    The spreadsheet is never stored; only the event title + description (case count, OR, order, English procedure name) leave the browser. */
 const ORS = (() => {
   const DEPARTMENT = "pt tim";
-  const EMAIL_QUERY = "has:attachment filename:.xlsx subject:lịch mổ";
+  const EMAIL_QUERY = "has:attachment (filename:xlsx OR filename:xls) subject:(lịch mổ)"; // 3.14.3: .xls too (SheetJS reads both)
   const LABEL = "schedule-processed";
   const PREFIX = "OR Schedule";
   const COLS = { order: "STT", room: "PMO", dept: "KHOA", diagnosis: "CHẨN ĐOÁN", procedure: "PP PHẨU THUẬT" };
@@ -15,7 +15,10 @@ const ORS = (() => {
   const NOT_NAME = /thuật|bác sĩ|(^|\s)bs(\s|$)|ptv|gây mê|(^|\s)mê(\s|$)|khoa|phòng|dụng cụ|điều dưỡng/;
   const isNameHead = h => !NOT_NAME.test(h) && (/họ\s*(và|&|\/)?\s*tên/.test(h) || /^tên(\s|$)/.test(h) || /^(bệnh nhân|người bệnh|bn)$/.test(h) || /tên\s*(bn|bệnh nhân|người bệnh)/.test(h));
   const AGE_HEAD = /^(tuổi|năm sinh|ns|ngày sinh|ngày tháng năm sinh)$|^tuổi(\s|$)|năm\s*sinh|^nam\s*\/?\s*nữ.*tuổi/;
-  const DATE_RE = /NGÀ[YY]\s+(\d{2})[./](\d{2})[./](\d{4})/i;
+  // operating date in the subject: "NGÀY 18.05.2026" (original format); since 3.14.3 also "Ngày 3/12/2026", "NGAY 03-12-26",
+  // spaces around the separators, or (fallback) the first d/m/y date anywhere in the subject
+  const DATE_RE = /ng[aàáạảã]y\s*:?\s*(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{4}|\d{2})(?!\d)/i;
+  const ANY_DATE_RE = /(?<!\d)(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{4}|\d{2})(?!\d)/;
 
   // ---- grouping + translation (same as subspecialty.py) ----
   const ORDER = ["Coronary", "Valve", "Cardiac Tumor", "Carotid/Cerebrovascular", "Aorta", "Peripheral Arterial", "Venous", "Vascular Access"];
@@ -147,9 +150,9 @@ const ORS = (() => {
     return { title, description: lines.join("\n").trim() };
   }
   function opDate(subject) {
-    const m = DATE_RE.exec(nfc(subject));
+    const t = nfc(subject), m = DATE_RE.exec(t) || ANY_DATE_RE.exec(t);
     if (!m) return null;
-    const [d, mo, y] = [+m[1], +m[2], +m[3]], dt = new Date(Date.UTC(y, mo - 1, d));
+    const [d, mo] = [+m[1], +m[2]], y = m[3].length === 2 ? 2000 + +m[3] : +m[3], dt = new Date(Date.UTC(y, mo - 1, d));
     return dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d ? `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}` : null;
   }
 
@@ -199,7 +202,7 @@ const ORS = (() => {
         if (!res.date) { res.status = "nodate"; out.push(res); continue; }
         const flat = [], stack = [...(msg.payload?.parts || [])];
         while (stack.length) { const p = stack.pop(); if (p.parts?.length) stack.push(...p.parts); else flat.push(p); }
-        const part = flat.find(p => (p.filename || "").toLowerCase().endsWith(".xlsx") || (p.mimeType || "").includes("spreadsheet"));
+        const part = flat.find(isSheet);
         let ops = null;
         if (part?.body?.attachmentId) {
           const att = await api(token, `${GM}/messages/${id}/attachments/${part.body.attachmentId}`);
@@ -223,12 +226,13 @@ const ORS = (() => {
     return out;
   }
 
+  const isSheet = p => /\.xlsx?$/i.test(p.filename || "") || /spreadsheet|excel/i.test(p.mimeType || "");
   /** The Pt tim rows of one email's .xlsx (null when the email has no spreadsheet). */
   async function readOps(token, id, readXlsx) {
     const msg = await api(token, `${GM}/messages/${id}?format=full`);
     const flat = [], stack = [...(msg.payload?.parts || [])];
     while (stack.length) { const p = stack.pop(); if (p.parts?.length) stack.push(...p.parts); else flat.push(p); }
-    const part = flat.find(p => (p.filename || "").toLowerCase().endsWith(".xlsx") || (p.mimeType || "").includes("spreadsheet"));
+    const part = flat.find(isSheet);
     if (!part?.body?.attachmentId) return null;
     const att = await api(token, `${GM}/messages/${id}/attachments/${part.body.attachmentId}`);
     return parseRows(readXlsx(b64(att.data)));
@@ -240,15 +244,18 @@ const ORS = (() => {
   async function fetchDay({ token, date, readXlsx, days = 7, enrich }) {
     const after = Math.floor((Date.now() - days * 864e5) / 1000);
     const msgs = (await api(token, `${GM}/messages?q=${encodeURIComponent(`${EMAIL_QUERY} after:${after}`)}`)).messages || []; // newest first
+    const seen = []; // when nothing matches: the subjects found and the date read from each, shown so the user can see why
     for (const { id } of msgs) {
       const meta = await api(token, `${GM}/messages/${id}?format=metadata&metadataHeaders=Subject`);
-      if (opDate(subjectOf(meta)) !== date) continue;
+      const subject = subjectOf(meta), d = opDate(subject);
+      seen.push({ subject, date: d });
+      if (d !== date) continue;
       const raw = await readOps(token, id, readXlsx);
-      if (!raw) continue;
+      if (!raw) { seen.at(-1).noSheet = true; continue; }
       const ops = await enrichSafe(raw, enrich);
       return { date, ops, ai: !!ops.ai, aiError: ops.aiError, headers: ops.headers };
     }
-    return null;
+    return { date, ops: null, seen };
   }
 
   // run f over items, n at a time

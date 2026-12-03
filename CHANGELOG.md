@@ -2,6 +2,13 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.14.3 – 03/12/2026
+- Rounds › OR: sửa lỗi không tải được lịch mổ.
+  - Ngày trong tiêu đề email đọc được nhiều kiểu hơn: "NGÀY 03.12.2026" như cũ và thêm "Ngày 3/12/2026", "NGAY 03-12-26", có dấu cách quanh dấu phân cách; không có chữ "ngày" thì lấy ngày đầu tiên trong tiêu đề. Ngày sai (31/02) bị bỏ.
+  - Nhận cả file Excel cũ `.xls`, không chỉ `.xlsx`.
+  - Khi không có email cho ngày đó, hiện danh sách email lịch mổ tìm thấy trong 7 ngày và ngày đọc được từ mỗi tiêu đề, để biết vì sao.
+  - Sửa lỗi từ 3.14.0: khi tải hai ngày cùng lúc, thông báo lỗi của một ngày có thể bị ghi vào phần đã bị thay và không hiện ra; nút Reload nay tải lần lượt Tomorrow rồi Today, không tải trùng một ngày.
+
 ## 3.14.2 – 01/12/2026
 - Rounds: bỏ dùng chung khóa Groq với app Vascular Flow (repo `vascular-patient-manage` đã bị xóa). Khi mở, Rounds xóa bản khóa cũ ở localStorage `groq_api_key` (có thể là khóa đã thu hồi); khóa của Rounds giữ nguyên.
 

@@ -734,7 +734,7 @@ function bind() {
     if (error) { $("#loginErr").textContent = "Sai tên đăng nhập hoặc mật khẩu."; return; }
     await afterLogin(data.user);
   };
-  $("#btnLogout").onclick = async () => { try { localStorage.removeItem(ACCT_CACHE); } catch { /* ignore */ } await sb.auth.signOut(); location.reload(); };
+  $("#btnLogout").onclick = async () => { try { localStorage.removeItem(ACCT_CACHE); localStorage.removeItem("rounds_gtok"); } catch { /* ignore */ } await sb.auth.signOut(); location.reload(); };
   $("#pwForm").onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target, msg = $("#pwMsg");

@@ -341,10 +341,10 @@ details.room > .cases { padding: 0 10px 10px; }
 .orvi { display: grid; gap: 2px; margin-top: 4px; padding: 6px 8px; border-radius: 2px; background: var(--bg); font-size: 13px; color: var(--muted); }
 .orvi p { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 6px; }
 .orvi i { font-style: normal; font-size: 11px; font-weight: 700; }
-.orgrp > .orprior { margin: 0; padding: 6px 14px; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.4; color: var(--muted); }
-.orgrp > .orprior + .orprior { margin-top: -1px; padding-top: 0; border-top: 0; }
-.orgrp > .orprior:has(+ .orprior) { border-bottom: 0; }
-.orprior b { font-weight: 600; color: var(--ink); }
+/* earlier cases in the OR: context, not today's cases — small italic on the group tint, dashed rule above the case list */
+.orgrp > .orprior { margin: 0; padding: 5px 14px 5px 26px; background: var(--tb); border-bottom: 1px dashed var(--field); font-size: 12px; font-style: italic; line-height: 1.4; color: var(--muted); }
+.orgrp > .orprior:has(+ .orprior) { padding-bottom: 0; border-bottom: 0; }
+.orprior b { font-weight: 600; font-style: normal; color: var(--t); }
 /* OR → Calendar result list */
 .orlist { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 14px; }
 .orlist li { background: var(--card); border: 1px solid var(--line); border-radius: 2px; padding: 8px 10px; }

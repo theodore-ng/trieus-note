@@ -2,6 +2,10 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.16.1 – 03/12/2026
+- Rounds › OR: dòng tóm tắt các ca trước chữ nhỏ, in nghiêng, nằm trên nền màu của nhóm, có vạch đứt ngăn với danh sách ca trong ngày.
+- Đăng nhập Google của Rounds được giữ khi đóng/mở lại app hoặc khi có bản mới (lưu ở localStorage thay vì sessionStorage), trong thời hạn token của Google (1 giờ); đăng xuất Trieu's Note thì xóa luôn token này.
+
 ## 3.16.0 – 03/12/2026
 - Rounds › OR › Schedule: mỗi nhóm có màu theo mức độ (Major teal · Intermediate vàng đất · Minor xanh lam · Cardiac tím; vạch màu bên trái, đầu nhóm tô nhạt) và thu gọn được (bấm đầu nhóm; nhớ trong phiên; Cardiac mặc định đóng). Biểu đồ Statistics dùng cùng ba màu.
 - Tóm tắt các ca trước chỉ còn ở nhóm Minor, hiện một lần dưới đầu nhóm, mỗi phòng một dòng ("OR 2 · after 2 cases: thyroid tumour RFA ×2", tính trước ca đầu tiên của nhóm trong phòng đó); AI chỉ dịch các ca được hiện.

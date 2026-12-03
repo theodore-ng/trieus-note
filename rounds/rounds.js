@@ -680,7 +680,8 @@ const OR_SCOPE = 'https://www.googleapis.com/auth/gmail.modify https://www.googl
 const loadScript = src => new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)?.dataset.ok) return ok(); const el = document.createElement('script'); el.src = src; if (/cdnjs\.cloudflare\.com/.test(src)) el.crossOrigin = 'anonymous'; el.onload = () => { el.dataset.ok = 1; ok(); }; el.onerror = () => no(new Error('Could not load ' + src)); document.head.append(el); });
 // Google token kept in sessionStorage (expires after 1 hour) so the Google icon stays green on reload
 const Gtok = { token: '', exp: 0, client: null, cid: '' };
-try { Object.assign(Gtok, JSON.parse(sessionStorage.getItem('rounds_gtok')) || {}); } catch {}
+// 3.16.1: kept in localStorage (not sessionStorage) so reopening the home-screen app or a new version within the hour does not ask again; Google access tokens last 1 hour
+try { Object.assign(Gtok, JSON.parse(localStorage.getItem('rounds_gtok') || sessionStorage.getItem('rounds_gtok')) || {}); } catch {}
 const gOk = () => !!Gtok.token && Date.now() < Gtok.exp;
 function orPreload() { if (C.gClientId && !window.google?.accounts) loadScript(GIS_URL).catch(() => {}); }
 /** Open Google sign-in (must be called from a tap). done(err) — err = error string or null. */
@@ -694,7 +695,7 @@ function googleSignIn(done) {
       if (r.error) return Gtok.cb(`Google sign-in failed: ${r.error_description || r.error}`);
       if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...OR_SCOPE.split(' '))) return Gtok.cb('Both Gmail and Calendar access are needed. Tap again and allow both.');
       Gtok.token = r.access_token; Gtok.exp = Date.now() + (r.expires_in - 60) * 1000;
-      try { sessionStorage.setItem('rounds_gtok', JSON.stringify({ token: Gtok.token, exp: Gtok.exp })); } catch {}
+      try { localStorage.setItem('rounds_gtok', JSON.stringify({ token: Gtok.token, exp: Gtok.exp })); } catch {}
       Cred.paint(); Gtok.cb(null);
     }, error_callback: e => Gtok.cb(`Google sign-in was closed or blocked (${e.type || 'error'}).`) });
   }
@@ -776,7 +777,7 @@ async function orRun() {
       : `<p class="small muted">No new schedule emails in the last ${C.orDays || 2} days.</p>`);
   } catch (e) {
     Or.st = 'err';
-    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} orShow('<p class="flag">Google sign-in expired. Tap the button again.</p>'); Cred.paint(); }
+    if (e.status === 401) { Gtok.token = ''; try { localStorage.removeItem('rounds_gtok'); sessionStorage.removeItem('rounds_gtok'); } catch {} orShow('<p class="flag">Google sign-in expired. Tap the button again.</p>'); Cred.paint(); }
     else orShow(`<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.status === 404 ? 'Calendar not found — check the Calendar ID in Settings.' : e.message)}</p>`);
   } finally { if (Or.st === 'run') Or.st = ''; orBtnState(); }
 }
@@ -1007,7 +1008,7 @@ async function orFetch(date) {
     orStore(date, r.ops, r.ai, r.aiError, r.headers || r.ops.headers);
     orBusy.delete(date); if (location.hash === '#or' && orView === 'sched') renderOR();
   } catch (e) {
-    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); put('<p class="flag">Google sign-in expired. Tap Reload again.</p>'); }
+    if (e.status === 401) { Gtok.token = ''; try { localStorage.removeItem('rounds_gtok'); sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); put('<p class="flag">Google sign-in expired. Tap Reload again.</p>'); }
     else put(`<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.message)}</p>`);
   } finally { orBusy.delete(date); }
 }
@@ -1157,7 +1158,7 @@ async function statLoad(from, to) {
     if (location.hash === '#or' && orView === 'stats') renderOR();
     say(`<p class="small muted">${res.length ? `✓ Loaded ${plural(res.length, 'day')}${C.groqKey ? ' and grouped them by AI' : ''}.` : 'Nothing new: every schedule email in this period is already counted.'}</p>${aiErr ? `<p class="flag">AI grouping stopped (${esc(aiErr)}); the rest are grouped by keywords. Tap Load again later to finish.</p>` : ''}`);
   } catch (e) {
-    if (e.status === 401) { Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); say('<p class="flag">Google sign-in expired. Tap Load again.</p>'); }
+    if (e.status === 401) { Gtok.token = ''; try { localStorage.removeItem('rounds_gtok'); sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); say('<p class="flag">Google sign-in expired. Tap Load again.</p>'); }
     else say(`<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.message)}</p>`);
   } finally { const b = document.getElementById('stload'); if (b) b.disabled = false; }
 }
@@ -1906,7 +1907,7 @@ function renderSettings() {
   document.getElementById('savekeep').onclick = () => { collect(); touchCfg(); toast('Saved' + where()); renderSettings(); };
   document.getElementById('saveor').onclick = () => {
     C.gClientId = document.getElementById('gcid').value.trim(); C.gCalendarId = document.getElementById('gcal').value.trim() || 'primary';
-    C.orDays = Math.min(30, Math.max(1, parseInt(document.getElementById('ordays').value, 10) || 2)); touchCfg(); Gtok.token = ''; try { sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); orPreload(); toast('Saved');
+    C.orDays = Math.min(30, Math.max(1, parseInt(document.getElementById('ordays').value, 10) || 2)); touchCfg(); Gtok.token = ''; try { localStorage.removeItem('rounds_gtok'); sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); orPreload(); toast('Saved');
   };
   document.getElementById('test').onclick = async () => {
     collect();

@@ -23,7 +23,7 @@ const TN = (() => {
     return error ? null : data.user;
   }
 
-  async function signOut() { await sb.auth.signOut(); }
+  async function signOut() { try { localStorage.removeItem('rounds_gtok'); } catch {} await sb.auth.signOut(); } // also drop Rounds' 1-hour Google token
 
   async function profile(u) {
     const { data } = await sb.from("profiles").select("username, role").eq("id", u.id).maybeSingle();

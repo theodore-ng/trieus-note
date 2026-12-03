@@ -934,10 +934,16 @@ function renderORStats(box) {
   const days = Object.keys(orStats).filter(d => d >= from && d <= to).sort();
   const tot = Object.fromEntries(ORS.CATS.map(c => [c[0], 0]));
   days.forEach(d => Object.entries(orStats[d].c).forEach(([k, v]) => (tot[k in tot ? k : 'other'] += v)));
-  const n = id => tot[id], vasc = ORS.CATS.filter(([id]) => id !== 'cardiac' && n(id));
-  const nV = vasc.reduce((a, [id]) => a + n(id), 0), nC = n('cardiac');
+  const n = id => tot[id], vasc0 = ORS.CATS.filter(([id]) => id !== 'cardiac' && n(id));
+  const nV = vasc0.reduce((a, [id]) => a + n(id), 0), nC = n('cardiac');
+  // Year view: groups with fewer than 1 case a month on average (e.g. < 6 cases in 6 months; months = months with data) are merged
+  // into "Other vascular" so the list and the heatmap are not diluted. The columns by complexity still count each case in its own tier.
+  const nMonths = new Set(days.map(d => d.slice(0, 7))).size;
+  const rare = ST.mode === 'year' ? vasc0.filter(([id]) => id !== 'other' && n(id) < nMonths) : [];
+  const otherIds = ['other', ...rare.map(c => c[0])], nOther = otherIds.reduce((a, id) => a + n(id), 0);
+  const vasc = rare.length ? vasc0.filter(([id]) => !otherIds.includes(id)) : vasc0;
   const opDays = days.filter(d => Object.values(orStats[d].c).some(Boolean)).length, aiDays = days.filter(d => orStats[d].ai).length;
-  const max = Math.max(1, ...vasc.map(([id]) => n(id)));
+  const max = Math.max(1, ...vasc.map(([id]) => n(id)), rare.length ? nOther : 0);
   const bar = (lab, k, mx) => `<div class="orbar"><span>${esc(lab)}</span><i><em style="width:${Math.round(k / mx * 100)}%"></em></i><b>${k}</b></div>`;
   const tiers = ['Major', 'Intermediate', 'Minor'].map(t => [t, vasc.filter(c => c[2] === t)]).filter(([, l]) => l.length);
   // charts: year = cases per month (stacked by complexity) + group × month heatmap; month = cases by weekday
@@ -947,7 +953,8 @@ function renderORStats(box) {
     const mon = i => new Date(ST.y, i, 1).toLocaleDateString('en-GB', { month: 'short' });
     const byM = Array.from({ length: 12 }, (_, i) => days.filter(d => +d.slice(5, 7) === i + 1));
     charts.push(chartCard('Vascular cases per month', colChart('stm', byM.map((ds, i) => ({ lab: mon(i)[0], v: sumTiers(ds), name: `${mon(i)} ${ST.y}`, extra: plural(ds.filter(d => Object.values(orStats[d].c).some(Boolean)).length, 'operating day') })))));
-    const rows = vasc.map(([id, lab]) => ({ lab, v: byM.map(ds => ds.reduce((a, d) => a + (orStats[d].c[id] || 0), 0)) }));
+    const rowOf = (lab, ids) => ({ lab, v: byM.map(ds => ds.reduce((a, d) => a + ids.reduce((x, id) => x + (orStats[d].c[id] || 0), 0), 0)) });
+    const rows = vasc.map(([id, lab]) => rowOf(lab, [id])).concat(rare.length ? [rowOf('Other vascular', otherIds)] : []);
     charts.push(chartCard('Groups by month', heatStrips('sth', rows, Array.from({ length: 12 }, (_, i) => mon(i))), false));
   }
   if (ST.mode === 'month' && days.length) {
@@ -976,7 +983,8 @@ function renderORStats(box) {
       <div class="statnav"><button type="button" class="ghost" id="stprev" aria-label="Previous">‹</button><b>${esc(label)}</b><button type="button" class="ghost" id="stnext" aria-label="Next"${atEnd ? ' disabled' : ''}>›</button></div>
     </div>
     ${days.length ? `<section class="card orsum"><p class="orsum-h"><b>${nV}</b><span>vascular case${nV === 1 ? '' : 's'}</span><small>${plural(opDays, 'operating day')}${prev}${nC ? ` · + ${nC} cardiac, not counted` : ''}</small></p>
-      ${tiers.map(([t, l]) => `<div class="ortier"><p class="ortier-h">${t}<small>${l.reduce((a, [id]) => a + n(id), 0)}</small></p>${l.map(([id, lab]) => bar(lab, n(id), max)).join('')}</div>`).join('')}</section>${months}`
+      ${tiers.map(([t, l]) => `<div class="ortier"><p class="ortier-h">${t}<small>${l.reduce((a, [id]) => a + n(id), 0)}</small></p>${l.map(([id, lab]) => bar(lab, n(id), max)).join('')}</div>`).join('')}
+      ${rare.length ? `<div class="ortier"><p class="ortier-h">Other<small>${nOther}</small></p>${bar('Other vascular', nOther, max)}<p class="small muted orrare">Includes ${rare.map(([id, lab]) => `${esc(lab)} (${n(id)})`).join(', ')}${n('other') ? ` and ${n('other')} other` : ''} — groups with fewer than 1 case a month on average.</p></div>` : ''}</section>${months}`
       : '<p class="empty">No data for this period yet.</p>'}
     <button type="button" class="ghost" id="stload">Load ${esc(label)} from Gmail</button>
     <div id="stmsg"></div>

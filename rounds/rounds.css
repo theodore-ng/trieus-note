@@ -416,3 +416,4 @@ div.orbar { cursor: default; }
 .hhead span { height: auto; font-size: 10.5px; color: var(--muted); cursor: default; }
 .orseen ul { margin: 6px 0; padding-left: 18px; display: grid; gap: 3px; }
 .orseen p { margin: 4px 0 0; }
+.orrare { margin: 2px 0 0; line-height: 1.4; }

@@ -355,9 +355,9 @@ function render() {
   const keepTxt = `giữ lại ${nf(g.gk.keep, 0)} lượng (${g.gk.floored ? `mức tối thiểu trong cài đặt; phân bổ chiến lược tính ≈ ${nf(g.gk.exact, 1)}` : `khẩu vị ${PROFILES[g.gk.profile].name}: ≈ ${nf(g.gk.exact, 1)} lượng, làm tròn`})`;
   $("#glideProgress").textContent = `Đã bán ${nf(g.sold, 2)} / ${nf(plan, 2)} lượng · ${keepTxt} · còn ${nf(g.remaining, 2)} lượng`;
   let adv;
-  if (g.remaining <= 0) adv = "✅ Đã hoàn tất kế hoạch giảm tỷ trọng vàng.";
-  else if (g.qty === 0) adv = `⏸ Tháng này: tạm dừng bán. ${g.why}.`;
-  else if (g.left === 0) adv = `✅ Tháng này đã bán ${nf(g.soldThisMonth, 2)} lượng, đủ đợt đề xuất (${nf(g.qty, 2)}). Đợt tiếp theo: tháng sau.`;
+  if (g.remaining <= 0) adv = "✓ Đã hoàn tất kế hoạch giảm tỷ trọng vàng.";
+  else if (g.qty === 0) adv = `Tháng này: tạm dừng bán. ${g.why}.`;
+  else if (g.left === 0) adv = `✓ Tháng này đã bán ${nf(g.soldThisMonth, 2)} lượng, đủ đợt đề xuất (${nf(g.qty, 2)}). Đợt tiếp theo: tháng sau.`;
   else adv = `Đợt tháng này: <b>${nf(g.left, 2)} lượng</b> (≈ ${money(g.left * L.sjc_buy)})${g.soldThisMonth ? `, đã bán ${nf(g.soldThisMonth, 2)}` : ""}. Lý do: ${esc(g.why)}.`;
   $("#glideAdvice").innerHTML = adv;
   $("#glideSum").textContent = `Đã bán ${nf(g.sold, g.sold % 1 ? 1 : 0)}/${nf(plan, plan % 1 ? 1 : 0)} lượng · ` + (g.remaining <= 0 ? "hoàn tất"
@@ -448,7 +448,7 @@ function deployTodo(st, d) {
       s: `${ladder}${banks > 1 ? `, chia ít nhất ${banks} ngân hàng (bảo hiểm tối đa 125 tr/người/ngân hàng)` : ""}${rate ? `; lãi bình quân hiện ~${nf(rate, 1)}%/năm` : ""}`, go: ["portfolio", "depForm", "Ghi gửi"] });
     free -= depNow;
   }
-  if (free >= 1) out.push({ ic: "⏳", t: `Giữ ${money(free)} chờ các đợt mua cổ phiếu tháng sau`,
+  if (free >= 1) out.push({ ic: "…", t: `Giữ ${money(free)} chờ các đợt mua cổ phiếu tháng sau`,
     s: gapEq - eqNow + gapSat - satNow >= 1 ? "Gửi kỳ hạn 1 tháng hoặc quỹ trái phiếu/quỹ tiền tệ để vẫn có lãi, rút ra theo nhịp DCA" : "Đã đủ tỷ trọng các lớp; có thể gửi kỳ hạn ngắn hoặc xem lại phân bổ chiến lược", go: ["strategy", "planTable", "Xem"] });
   return out;
 }
@@ -457,7 +457,7 @@ function deployTodo(st, d) {
 function renderTodo(st, g, L) {
   const items = [], d = today();
   if (g.remaining > 0) {
-    if (g.qty === 0) items.push({ ic: "⏸", t: "Tạm dừng bán vàng tháng này", s: g.why });
+    if (g.qty === 0) items.push({ ic: "‖", t: "Tạm dừng bán vàng tháng này", s: g.why });
     else if (g.left > 0) items.push({ act: 1, ic: "↓", t: `Bán ${nf(g.left, 2)} lượng vàng (đợt tháng này, ≈ ${money(g.left * L.sjc_buy)})`, s: `${g.why}. Tiền bán được: giải ngân theo các việc bên dưới`, go: ["portfolio", "sellForm", "Ghi bán"] });
     else items.push({ done: 1, ic: "✓", t: `Đã đủ đợt bán vàng tháng này (${nf(g.soldThisMonth, 2)} lượng)`, s: "Đợt tiếp theo: tháng sau" });
   }

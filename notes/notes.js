@@ -117,7 +117,7 @@
         .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[#>*_`~|]/g, " ")
         .replace(/\s+/g, " ").trim().slice(0, 90);
       return `<li><a href="#${n.id}" class="${n === cur ? "on" : ""}">
-        <b>${n.pinned && !n.deleted_at ? "📌 " : ""}${esc(n.title.trim() || "(Untitled)")}</b>
+        <b>${n.pinned && !n.deleted_at ? '<svg class="pin" style="width:1em;height:1em;vertical-align:-0.15em;margin-right:4px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5M9 10.8V4h6v6.8l2.6 3.5c.4.6 0 1.4-.7 1.4H7.1c-.7 0-1.1-.8-.7-1.4z"/></svg>' : ""}${esc(n.title.trim() || "(Untitled)")}</b>
         <span class="muted small">${esc(snip)}</span>
         ${n.tags.length ? `<span class="ltags">${n.tags.map((t) => `<i>#${esc(t)}</i>`).join("")}</span>` : ""}
         <span class="muted small">${n.deleted_at ? `Deleted ${fmt(n.deleted_at)} · ${daysLeft(n)} days left` : fmt(n.updated_at)}</span></a></li>`;

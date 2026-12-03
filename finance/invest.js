@@ -63,7 +63,7 @@ function renderInvest(st) {
   const rows = [...INV.stocks].sort((a, b) => score(b) - score(a));
   const flag = (v, good, bad, fmt) => (v == null ? "—" : `<span class="${v >= good ? "up" : v <= bad ? "down" : ""}">${fmt(v)}</span>`);
   const flagLow = (v, good, bad, fmt) => (v == null ? "—" : `<span class="${v <= good ? "up" : v >= bad ? "down" : ""}">${fmt(v)}</span>`);
-  const stockRows = rows.map((s) => `<tr><td><b>${esc(s.code)}</b> <small class="muted">${esc(s.name)}</small><br><small class="muted">${esc(s.sector)}${s.theme ? " · " + esc(s.theme) : ""}</small>${s.riskNote ? `<br><small class="warn">⚠ ${esc(s.riskNote)}</small>` : ""}</td>
+  const stockRows = rows.map((s) => `<tr><td><b>${esc(s.code)}</b> <small class="muted">${esc(s.name)}</small><br><small class="muted">${esc(s.sector)}${s.theme ? " · " + esc(s.theme) : ""}</small>${s.riskNote ? `<br><small class="warn"><svg class="ico" style="width:1.1em;height:1.1em;vertical-align:-0.2em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg> ${esc(s.riskNote)}</small>` : ""}</td>
     <td>${nf(s.price / 1000, 2)}</td><td>${flagLow(s.pe, 10, 20, (v) => nf(v, 1))}</td><td>${s.pb == null ? "—" : nf(s.pb, 2)}</td>
     <td>${flag(s.roe, 0.15, 0.08, (v) => nf(v * 100, 1) + "%")}</td><td>${flag(s.npGrowth, 0.15, 0, (v) => pct(v))}</td>
     <td>${s.divYield == null ? "—" : nf(s.divYield * 100, 1) + "%"}</td>
@@ -78,7 +78,7 @@ function renderInvest(st) {
     <h3 class="sub">2. Quỹ trái phiếu</h3>${bondHtml}
     <h3 class="sub">3. Vệ tinh: quỹ cổ phiếu tăng trưởng</h3>${satHtml}
     <h3 class="sub">4. Cổ phiếu đáng quan tâm (vệ tinh tự giao dịch)</h3>
-    <p class="small">Sắp xếp theo ROE ÷ P/E (chất lượng so với giá); mã có rủi ro đặc thù (⚠) xếp cuối. Xanh: ROE ≥ 15%, P/E ≤ 10, lợi nhuận tăng ≥ 15%. Chỉ số tài chính 4 quý gần nhất đến ${fmtDate(fiscal)}.</p>
+    <p class="small">Sắp xếp theo ROE ÷ P/E (chất lượng so với giá); mã có ghi chú rủi ro đặc thù (dòng chữ cam) xếp cuối. Xanh: ROE ≥ 15%, P/E ≤ 10, lợi nhuận tăng ≥ 15%. Chỉ số tài chính 4 quý gần nhất đến ${fmtDate(fiscal)}.</p>
     <div class="tablewrap"><table class="stocks wrapfirst"><tr><th>Mã</th><th>Giá (nghìn)</th><th>P/E</th><th>P/B</th><th>ROE</th><th>LN tăng (4Q)</th><th>Cổ tức</th><th>So MA200</th><th>3 tháng</th></tr>${stockRows.join("")}</table></div>
     <p class="muted small">Đây là danh sách theo dõi, không phải khuyến nghị mua. Theo CFA (alpha = 0), bộ tối ưu không phân bổ cho tự giao dịch. Chỉ dùng sau khi paper trading 2–3 tháng, mỗi lệnh rủi ro ≤ 1–2% vốn vệ tinh.${INV.stocks.some((x) => x.dataNote) ? " * Dữ liệu giá có bước nhảy (có thể do chia tách), chưa tính xu hướng." : ""}</p>
     <p class="muted small">Dữ liệu: VNDirect (giá, chỉ số), fmarket (quỹ mở), cập nhật ${new Date(INV.updated).toLocaleString("vi-VN")}.</p>`;

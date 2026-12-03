@@ -217,7 +217,7 @@ function forget(id) {
   save();
 }
 function syncLine() {
-  const t = { off: 'Cases are stored on this device only', login: 'Cases are stored on this device only — <a href="../">sign in to Trieu&#39;s Note</a> to sync', on: '✓ Synced with Supabase (Trieu&#39;s Note account)', err: '⚠ Sync failed: ' + esc(Sync.err) + ' — still saved on this device, will retry' }[Sync.state];
+  const t = { off: 'Cases are stored on this device only', login: 'Cases are stored on this device only — <a href="../">sign in to Trieu&#39;s Note</a> to sync', on: '✓ Synced with Supabase (Trieu&#39;s Note account)', err: ICON.note + ' Sync failed: ' + esc(Sync.err) + ' — still saved on this device, will retry' }[Sync.state];
   return `<span id="syncst">${t}</span>`;
 }
 
@@ -449,6 +449,9 @@ const wireTabs = () => $app.querySelectorAll('.apptabs [data-h]').forEach(b => (
 // 3.15.0: SVG icons instead of emoji (consistent stroke with the bottom tab bar; decorative, the button text / aria-label names it)
 const ICON = {
   mic: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>',
+  note: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>',
+  todo: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m8 12 3 3 5-6"/></svg>',
+  cal: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M12 13v5M9.5 15.5h5"/></svg>',
   stop: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>',
 };
 // shared mic button: tap to speak, tap again to stop; text is appended to $t
@@ -726,7 +729,7 @@ function orShow(html) {
   const box = document.getElementById('orres');
   if (box) box.innerHTML = html; else { const t = document.createElement('div'); t.innerHTML = html; toast(t.textContent); }
 }
-function orBtnState() { const b = document.getElementById('orsync'); if (b) { b.disabled = Or.st === 'run'; b.textContent = Or.st === 'run' ? 'Updating Calendar…' : '⟳ Add to Google Calendar'; } }
+function orBtnState() { const b = document.getElementById('orsync'); if (b) { b.disabled = Or.st === 'run'; b.innerHTML = Or.st === 'run' ? 'Updating Calendar…' : ICON.cal + ' Add to Google Calendar'; } }
 
 /** Check the Groq key by listing models (free, no tokens used); fails with status 404 if the chosen model is gone. */
 async function checkGroqKey() {
@@ -1016,7 +1019,7 @@ function renderOR() {
       <div id="orday-${date}">${hit ? orDayHtml(hit) : '<p class="empty">Not loaded yet.</p>'}</div></section>`; }).join('') + `
     <button type="button" class="ghost" id="orload">Reload from Gmail</button>
     <div class="card orcal">
-      <button type="button" id="orsync">⟳ Add to Google Calendar</button>
+      <button type="button" id="orsync">${ICON.cal} Add to Google Calendar</button>
       <div id="orres">${Or.html || (C.orLast ? `<p class="small muted">Last updated ${fmtTime(C.orLast)}</p>` : '')}</div>
       <p class="small muted" style="margin:0">Adds one all-day event per operating day from new schedule emails (last ${C.orDays || 2} days, set in Settings).</p>
     </div>
@@ -1236,7 +1239,7 @@ function newCase(loc) {
 }
 function archiveCase(c) { c.archived = Date.now(); c.lastLoc = c.loc; c.loc = null; touch(c); }
 const caseBtn = c => `<button class="case" type="button" data-id="${c.id}"><b>${esc(caseName(c))}</b><span>${esc(caseSub(c)) || '—'}</span><i><span class="st ${c.status}">${STATUS[c.status]}</span></i>${tagsHtml(c)}</button>`;
-// one line per bed: number · name, age/sex, tags on one line · counters (open to-dos ☐, notes ⚠, DC)
+// one line per bed: number · name, age/sex, tags on one line · counters (open to-dos, notes, DC) with line icons
 function bedHtml(r, b) {
   const c = bedCase(r.id, b);
   if (!c) return '';
@@ -1245,7 +1248,7 @@ function bedHtml(r, b) {
   const meta = [pt.tuoi, pt.gioi && (pt.gioi === 'nu' ? 'F' : 'M')].filter(Boolean).join(' ');
   return `<div class="bedrow"><button type="button" class="bed${c.discharge ? ' dc' : ''}" data-r="${r.id}" data-b="${b}"><span class="bno">${b}</span>
     <span class="bmain"><span class="bname"><b>${esc(caseName(c))}</b>${meta ? `<small>${esc(meta)}</small>` : ''}</span>${tags.length ? `<span class="tags">${tags.map(([k, l]) => `<em class="tag ${k}">${esc(l)}</em>`).join('')}</span>` : ''}</span>
-    <span class="bflags">${c.discharge ? '<em class="dcpill" title="Discharged">DC</em>' : ''}${todo ? `<i title="Open to-dos">☐${todo}</i>` : ''}${notes ? `<i class="nt" title="Notes">⚠${notes}</i>` : ''}</span></button><button type="button" class="bmore" data-id="${c.id}" aria-label="More for ${esc(caseName(c))}">⋯</button></div>`;
+    <span class="bflags">${c.discharge ? '<em class="dcpill" title="Discharged">DC</em>' : ''}${todo ? `<i title="Open to-dos">${ICON.todo}${todo}</i>` : ''}${notes ? `<i class="nt" title="Notes">${ICON.note}${notes}</i>` : ''}</span></button><button type="button" class="bmore" data-id="${c.id}" aria-label="More for ${esc(caseName(c))}">⋯</button></div>`;
 }
 function renderWard() {
   const rooms = S.ward.rooms;
@@ -1443,7 +1446,7 @@ function summaryHtml(c) {
     <div class="sheet-h"><div><b>${esc(caseName(c))}</b><small>${esc(who) || '—'}</small></div>${tagsHtml(c)}</div>
     ${c.discharge ? `<p class="dcline">Discharged ${dmy(c.discharge.at)}${c.discharge.note ? ' — ' + esc(c.discharge.note) : ''} <button type="button" class="linkbtn" id="undc">undo</button></p>` : ''}
     ${(c.todos || []).length ? `<div class="sx todo"><h4>To do</h4><ul class="todos">${c.todos.map(t => `<li class="${t.done ? 'done' : ''}"><label><input type="checkbox" data-t="${t.id}"${t.done ? ' checked' : ''}> ${esc(t.text)}</label><button type="button" class="linkbtn" data-dt="${t.id}" aria-label="Delete">✕</button></li>`).join('')}</ul></div>` : ''}
-    ${(c.notes || []).length ? `<div class="sx note"><h4>Notes</h4><ul class="todos">${c.notes.map(n => `<li><span>⚠ ${esc(n.text)} <small class="muted">${dmy(n.at)}</small></span><button type="button" class="linkbtn" data-dn="${n.id}" aria-label="Delete">✕</button></li>`).join('')}</ul></div>` : ''}
+    ${(c.notes || []).length ? `<div class="sx note"><h4>Notes</h4><ul class="todos">${c.notes.map(n => `<li><span>${ICON.note} ${esc(n.text)} <small class="muted">${dmy(n.at)}</small></span><button type="button" class="linkbtn" data-dn="${n.id}" aria-label="Delete">✕</button></li>`).join('')}</ul></div>` : ''}
     <div class="sheet-t"><b>Case summary</b>${c.form ? `<small class="muted">organised ${c.meta?.at ? fmtTime(c.meta.at) : ''}</small>` : '<small class="muted">not organised yet</small>'}</div>
     ${FIELDS.filter(([k]) => k !== 'nguoi_benh').map(([k, , , t]) => sec(esc(t), txt(f[k]), k)).join('')}
     ${loose.length ? `<div class="sx loose"><h4>Dictated, not organised yet (${loose.length})</h4><ul>${loose.map(x => `<li lang="vi">${x.topic ? `<em class="tag">${esc(TOPIC_EN[x.topic])}</em> ` : ''}${esc(x.text.trim())}</li>`).join('')}</ul></div>` : ''}
@@ -1924,7 +1927,7 @@ function renderSettings() {
       <button type="button" id="savestt">Save</button>
     </div></details>
     ${sec('or', 'OR schedule → Google Calendar', C.gClientId ? 'Client ID set' : 'Not set up', false)}
-      <p class="small" style="margin:0">The <b>⟳ Add to Google Calendar</b> button in the OR tab reads schedule emails (“lịch mổ” with an .xlsx) in your Gmail, keeps the Pt tim cases and adds one all-day event per operating day to Google Calendar — the same format as the old operation-schedule GitHub Action. The spreadsheet is read in this browser only; the event has no patient names.</p>
+      <p class="small" style="margin:0">The <b>Add to Google Calendar</b> button in the OR tab reads schedule emails (“lịch mổ” with an .xlsx) in your Gmail, keeps the Pt tim cases and adds one all-day event per operating day to Google Calendar — the same format as the old operation-schedule GitHub Action. The spreadsheet is read in this browser only; the event has no patient names.</p>
       <label>Google OAuth Client ID
         <input id="gcid" autocomplete="off" spellcheck="false" placeholder="…apps.googleusercontent.com" value="${esc(C.gClientId)}">
       </label>

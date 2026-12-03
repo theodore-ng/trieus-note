@@ -244,7 +244,7 @@ header .headin { flex-wrap: nowrap; }
 details.room > .cases { padding: 0 10px 10px; }
 .rrows { display: grid; gap: 4px; padding: 0 10px 8px; }
 @media (min-width: 680px) { .rrows.two { grid-template-columns: 1fr 1fr; gap: 14px; } }
-.rlab { display: block; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; padding: 6px 2px 2px; }
+.rlab { display: block; font-size: 12px; font-weight: 600; color: var(--muted); padding: 6px 2px 2px; }
 .beds { display: grid; }
 .bed { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; min-height: 48px; padding: 7px 4px; text-align: left; background: none; color: var(--ink); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; font-weight: 400; box-shadow: none; }
 .beds .bed:last-child { border-bottom: 0; }
@@ -277,7 +277,7 @@ details.room > .cases { padding: 0 10px 10px; }
 .sheet-t b { font: 600 16px var(--serif, serif); }
 .sx { padding: 8px 0; border-bottom: 1px dashed var(--line); }
 .sx:last-child { border-bottom: 0; }
-.sx h4 { margin: 0 0 3px; font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.sx h4 { margin: 0 0 3px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .sx > div { font-size: 14.5px; line-height: 1.5; }
 .sx .gap { height: 18px; border-bottom: 1px dotted #cfc4ae; margin: 0 0 4px; }
 .sx[data-k] { cursor: pointer; }
@@ -311,7 +311,7 @@ details.room > .cases { padding: 0 10px 10px; }
 .orsum-h span { font-weight: 600; }
 .orsum-h small { flex-basis: 100%; color: var(--muted); font-size: 12.5px; }
 .ortier { display: grid; gap: 2px; }
-.ortier-h { display: flex; justify-content: space-between; margin: 0 0 2px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.ortier-h { display: flex; justify-content: space-between; margin: 0 0 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .orbar { display: grid; grid-template-columns: minmax(0, 1fr) 64px 22px; align-items: center; gap: 8px; height: 30px; padding: 0 2px; background: none; border: 0; color: var(--ink); font-size: 14px; text-align: left; }
 .orbar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .orbar i { height: 8px; border-radius: 2px; background: var(--bg); overflow: hidden; }
@@ -368,6 +368,13 @@ details.room > .cases { padding: 0 10px 10px; }
   .apptabs button:hover { background: var(--bg); color: var(--ink); }
   .apptabs button[aria-selected="true"] { background: #e3ebe7; box-shadow: inset 3px 0 0 var(--accent); }
   .rounds:has(.apptabs) { padding-bottom: 40px; }
+  /* 3.21.0 (user picked from a preview): content up to 1240px; Ward rooms in 2 columns; OR Schedule shows Tomorrow | Today side by side
+     (#app is needed to beat `#app { display: flex }` in style.css) */
+  #app.rounds:has(.apptabs) { max-width: 1240px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; row-gap: 14px; align-items: start; }
+  #app.rounds:has(.apptabs) > :not(details.room) { grid-column: 1 / -1; }
+  .orview { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; align-items: start; }
+  .orview > :not(.orsec) { grid-column: 1 / -1; }
+  .orview > .orsec:only-of-type { grid-column: 1 / -1; }
   body:has(.apptabs) #toast { left: calc(50% + 48px); bottom: 24px; }
 }
 /* Ward: ⋯ per patient, empty beds as a line of chips */

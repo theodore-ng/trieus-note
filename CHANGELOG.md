@@ -2,6 +2,12 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.21.0 – 04/12/2026
+Chỉnh giao diện theo checklist của skill unslop (github.com/heydamir/unslop), giữ các lựa chọn riêng của người dùng (góc 2px, dòng ca trước in nghiêng, biểu đồ nhỏ NAV).
+- Nhãn nhỏ không còn viết HOA giãn chữ: chữ thường kiểu câu, đậm 600, lớn hơn 1px (Rounds: Major/Minor, By weekday, nhãn dãy giường, tiêu đề mục trong ca; Procedures: Tham khảo, tiêu đề mục và nhãn giá trong thẻ; Finance: nhãn "Bức tranh mới", Heparin).
+- Emoji làm icon được thay: Rounds ⚠ ☐ ⟳ → icon nét cùng bộ với thanh tab (ghi chú, việc cần làm, Add to Google Calendar, lỗi đồng bộ); Notes 📌 → icon ghim nét; Finance ✅ → ✓, ⏸/⏳ trong Việc cần làm → ‖ / …, ⚠ ở mã cổ phiếu có rủi ro → icon nét.
+- Rounds trên laptop (≥ 1000px, người dùng chọn từ bản xem trước): nội dung rộng tới 1240px; Ward xếp các phòng 2 cột; OR › Schedule đặt Tomorrow và Today song song (chưa có lịch ngày mai thì Today chiếm hết chiều rộng). Điện thoại giữ nguyên.
+
 ## 3.20.0 – 04/12/2026
 - Rounds › OR › Statistics: khung **ngày thiếu dữ liệu** — liệt kê các ngày thường (thứ 2–6) trong kỳ đang xem, từ ngày đầu có dữ liệu đến hôm nay, chưa có số liệu; nút **Check and add missing days** tải lịch các ngày đó từ Gmail và thêm vào thống kê. Ngày kiểm tra mà không có email lịch mổ (nghỉ lễ, không mổ) được đánh dấu đã kiểm trên máy để không báo lại.
 - Lịch mổ có tiêu đề email không ghi ngày (vd "LỊCH MỔ (bổ sung)"): đọc ngày từ dòng tiêu đề trong file Excel — áp dụng cho lịch Today/Tomorrow và tải lịch sử. Email có ngày trong tiêu đề vẫn được ưu tiên cho cùng ngày.

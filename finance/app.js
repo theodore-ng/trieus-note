@@ -260,7 +260,8 @@ function glide(st) {
   if (prem * 100 > g.premHigh) extra.push(`premium ${pct(prem)} > ${g.premHigh}%`);
   if (xau >= g.xauConfirm) extra.push(`vàng TG $${nf(xau, 0)} ≥ $${nf(g.xauConfirm, 0)}`);
   let qty, why;
-  if (pause.length) { qty = 0; why = pause.join(", ") + " → tạm dừng bán"; }
+  // both a pause and a sell-more signal: the pause rule wins (decision 07/11/2026); say so instead of hiding the conflict
+  if (pause.length) { qty = 0; why = pause.join(", ") + " → tạm dừng bán" + (extra.length ? ` (quy tắc tạm dừng được ưu tiên hơn tín hiệu bán thêm: ${extra.join(", ")})` : ""); }
   else if (extra.length) { qty = g.tranche + g.extra; why = extra.join(", ") + " → bán thêm 1 đợt"; }
   else { qty = g.tranche; why = `premium ${pct(prem)}, vàng TG $${nf(xau, 0)} trong vùng bình thường`; }
   qty = Math.min(qty, remaining);

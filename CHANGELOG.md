@@ -2,6 +2,10 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.21.1 – 04/12/2026
+- Trang chủ: icon của Rounds đổi từ micro (từ thời app còn là ghi âm tóm tắt bệnh án) sang ống nghe, hợp với quản lý bệnh nhân theo buồng và lịch mổ.
+- Finance: khi cùng lúc có tín hiệu tạm dừng bán vàng (vàng TG dưới ngưỡng hỗ trợ) và tín hiệu bán thêm (premium cao), Việc cần làm và Rà soát danh mục nói rõ quy tắc tạm dừng đang được ưu tiên, thay vì vừa ghi "premium cao, có lợi khi bán" vừa ghi "tạm dừng". Quy tắc không đổi.
+
 ## 3.21.0 – 04/12/2026
 Chỉnh giao diện theo checklist của skill unslop (github.com/heydamir/unslop), giữ các lựa chọn riêng của người dùng (góc 2px, dòng ca trước in nghiêng, biểu đồ nhỏ NAV).
 - Nhãn nhỏ không còn viết HOA giãn chữ: chữ thường kiểu câu, đậm 600, lớn hơn 1px (Rounds: Major/Minor, By weekday, nhãn dãy giường, tiêu đề mục trong ca; Procedures: Tham khảo, tiêu đề mục và nhãn giá trong thẻ; Finance: nhãn "Bức tranh mới", Heparin).

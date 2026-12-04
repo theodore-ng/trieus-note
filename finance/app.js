@@ -273,6 +273,20 @@ function glide(st) {
   return { sold, remaining, qty, why, soldThisMonth, left: Math.max(qty - soldThisMonth, 0), gk };
 }
 
+/** Planned sales: this month from the current signals (glide), later months at the base pace. Recomputed on every render / refresh. */
+function glideSchedule(g, gs) {
+  const sched = [];
+  let rem = g.remaining, [yy, mm] = today().split("-").map(Number);
+  for (let i = 0; rem > 1e-9 && i < 36; i++) {
+    const q = i === 0 ? (g.qty === 0 ? 0 : Math.min(g.left, rem)) : Math.min(gs.tranche, rem);
+    sched.push({ label: `${String(mm).padStart(2, "0")}/${yy}`, q, now: i === 0, pause: i === 0 && g.qty === 0 });
+    rem -= q;
+    if (++mm > 12) { mm = 1; yy++; }
+    if (i > 0 && gs.tranche <= 0) break;
+  }
+  return sched;
+}
+
 /** Annualised total-asset growth (CAGR of NAV), excluding external deposits/withdrawals.
     Start = earliest purchase date of the initial gold lots; assets then = gold at cost + initial cash
     + securities/savings held before that date (at cost). After that: cash deposits/withdrawals, gold lots added without spending cash,
@@ -370,16 +384,7 @@ function render() {
     : g.qty === 0 ? "tháng này: tạm dừng" : g.left === 0 ? "tháng này: đã đủ đợt" : `tháng này: bán ${nf(g.left, g.left % 1 ? 1 : 0)} lượng`);
   $("#glideHead").innerHTML = `Khẩu vị rủi ro đang áp dụng: <b>${esc(PROFILES[planCfg().profile]?.name || "")}</b> → giữ <b>${nf(g.gk.keep, 0)} lượng</b>, cần bán <b>${nf(g.remaining, 2)} lượng</b>. Đổi khẩu vị rủi ro ở <a href="#strategy" data-focus="profileCards">Chiến lược › Phân bổ chiến lược</a>.`;
 
-  // Planned sales: this month from current signals, later months at the base pace
-  const sched = [];
-  let rem = g.remaining, [yy, mm] = today().split("-").map(Number);
-  for (let i = 0; rem > 1e-9 && i < 36; i++) {
-    const q = i === 0 ? (g.qty === 0 ? 0 : Math.min(g.left, rem)) : Math.min(gs.tranche, rem);
-    sched.push({ label: `${String(mm).padStart(2, "0")}/${yy}`, q, now: i === 0, pause: i === 0 && g.qty === 0 });
-    rem -= q;
-    if (++mm > 12) { mm = 1; yy++; }
-    if (i > 0 && gs.tranche <= 0) break;
-  }
+  const sched = glideSchedule(g, gs);
   $("#glideSchedule").innerHTML = g.remaining <= 0 ? "" :
     `<div class="chips">${sched.map((s) => `<span class="sch${s.now ? " now" : ""}${s.pause ? " pause" : ""}"><small>${s.label}</small><b>${s.pause ? "dừng" : nf(s.q, s.q % 1 ? 1 : 0) + " lượng"}</b></span>`).join("")}</div>
      <p class="muted small">Dự kiến hoàn tất: <b>${sched.at(-1)?.label || "—"}</b> (${sched.length} tháng). Các tháng sau tính theo nhịp cơ bản ${gs.tranche} lượng/tháng; khi đến kỳ sẽ tăng/giảm theo premium và giá vàng.</p>`;

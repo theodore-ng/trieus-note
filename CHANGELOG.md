@@ -2,6 +2,9 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.21.3 – 04/12/2026
+- Finance › nút ↻: hộp "Bức tranh mới" có thêm dòng **Lộ trình bán vàng** — đợt tháng này và lý do, tháng dự kiến xong, số lượng còn lại — tính lại từ giá mới. Khi khác lần làm mới trước trong cùng tháng (vd tạm dừng → bán 0,5 lượng, xong 06/2027 → 07/2027) thì ghi rõ thay đổi và tô cảnh báo; bấm Xem › để mở mục Giảm tỷ trọng vàng. Lịch bán ở Thực thi và trong hộp dùng chung một hàm (`glideSchedule`).
+
 ## 3.21.2 – 04/12/2026
 - Finance › lộ trình bán vàng (quyết định 04/12/2026): khi vàng TG dưới ngưỡng hỗ trợ nhưng premium trên ngưỡng cao, bán **nửa đợt** (0,5 lượng) thay vì tạm dừng, để giữ một phần premium mà vẫn tiếp tục chuyển dịch cơ cấu. Premium dưới ngưỡng thấp vẫn dừng hẳn. Tỷ lệ chỉnh được ở Chỉnh quy tắc ("Dưới hỗ trợ + premium cao: bán (phần đợt)", mặc định 0,5); file "Xuất cho run.py" mang theo tỷ lệ này.
 

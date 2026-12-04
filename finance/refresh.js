@@ -12,6 +12,7 @@ async function refreshData() {
 }
 
 const p2 = (n) => String(n).padStart(2, "0");
+const GLIDE_SEEN_KEY = "quyvang_glide_seen"; // this month's sale + finish month shown in the last brief (this device only)
 const stampTxt = (x) => { if (!x) return "—"; const d = new Date(x); return `${p2(d.getHours())}:${p2(d.getMinutes())} ${p2(d.getDate())}/${p2(d.getMonth() + 1)}`; };
 const ageDays = (x) => (x ? (Date.now() - new Date(x).getTime()) / 864e5 : Infinity);
 
@@ -32,6 +33,20 @@ function briefLines() {
     const same = ap && ap.profile === r.p.profile && TAA_KEYS.every((k) => (ap.t[k] || 0) === r.tilt[k]);
     line("Điều chỉnh chiến thuật", (tl.length ? `Tín hiệu đề xuất: ${tl.join(" · ")} điểm %` : "Tín hiệu chưa đủ mạnh, giữ theo phân bổ chiến lược")
       + (tl.length && !same ? ". Chưa áp dụng mức này." : tl.length ? ". Đang áp dụng." : ""), "strategy", "taaBox", tl.length && !same);
+  });
+  // gold sell-down plan, recomputed from the new prices; compared with the plan seen at the previous refresh (kept on this device)
+  tryLine(() => {
+    const g = glide(derive()), gs = S.settings;
+    if (!(g.sold + g.remaining > 0)) return;
+    if (g.remaining <= 0) { line("Lộ trình bán vàng", "Đã hoàn tất kế hoạch giảm tỷ trọng vàng", "execution", "glide"); return; }
+    const sched = glideSchedule(g, gs), end = sched.at(-1)?.label || "—";
+    const now = g.qty === 0 ? "tạm dừng" : g.left === 0 ? "đã bán đủ đợt" : `bán ${nf(g.left, g.left % 1 ? 1 : 0)} lượng`;
+    let prev = null; try { prev = JSON.parse(localStorage.getItem(GLIDE_SEEN_KEY)); } catch { /* ignore */ }
+    const month = today().slice(0, 7), changed = prev && prev.month === month && (prev.now !== now || prev.end !== end);
+    line("Lộ trình bán vàng", `Tháng này ${now} (${g.why}). Dự kiến xong ${end}, còn ${nf(g.remaining, g.remaining % 1 ? 1 : 0)} lượng`
+      + (changed ? `. Thay đổi so với lần làm mới trước: ${prev.now !== now ? `tháng này ${prev.now} → ${now}` : ""}${prev.now !== now && prev.end !== end ? ", " : ""}${prev.end !== end ? `xong ${prev.end} → ${end}` : ""}` : ""),
+      "execution", "glide", changed);
+    try { localStorage.setItem(GLIDE_SEEN_KEY, JSON.stringify({ month, now, end })); } catch { /* ignore */ }
   });
   tryLine(() => {
     const acts = [...document.querySelectorAll("#todoList li.act .tx")].map((x) => x.firstChild?.textContent?.trim()).filter(Boolean);

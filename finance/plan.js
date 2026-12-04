@@ -445,7 +445,7 @@ function renderAnalysis(st) {
     ph && `Chu kỳ Việt Nam: pha <b>${ph.name}</b> (${esc(ph.axis)}): thường thuận cho ${ph.best.toLowerCase()}.`,
     ff.length && `Dòng tiền: ${fscore >= 2 ? "nghiêng về tài sản rủi ro" : fscore <= -2 ? "nghiêng về tài sản an toàn" : "trung tính, phân hóa"} (${fscore >= 0 ? "+" : ""}${fscore} điểm, xem Vĩ mô & dòng tiền).`,
     `Rủi ro suy thoái toàn cầu: ${rscore >= 6 ? "cao" : rscore >= 3 ? "trung bình" : "thấp"} (${rscore} điểm). ${rscore >= 3 ? "Giữ nhịp giải ngân đều, không mua dồn." : ""}`,
-    `Premium SJC so với thế giới ${pct(prem)}: ${prem * 100 > gs.premHigh ? (/tạm dừng bán/.test(g.why) ? "cao, có lợi khi bán vàng, nhưng tháng này vẫn tạm dừng vì quy tắc tạm dừng (vàng TG dưới ngưỡng hỗ trợ) được ưu tiên" : "cao, có lợi khi bán vàng") : prem * 100 < gs.premLow ? "thấp, nên tạm dừng bán" : "bình thường"}.`,
+    `Premium SJC so với thế giới ${pct(prem)}: ${prem * 100 > gs.premHigh ? (/giữ một phần premium/.test(g.why) ? "cao, có lợi khi bán vàng; vàng TG dưới ngưỡng hỗ trợ nên tháng này bán nửa đợt" : "cao, có lợi khi bán vàng") : prem * 100 < gs.premLow ? "thấp, nên tạm dừng bán" : "bình thường"}.`,
     dep && cpi && `Lãi tiết kiệm thực ${nf(dep.value - cpi.value, 1)}%/năm (${nf(dep.value, 1)}% − CPI ${nf(cpi.value, 2)}%).`,
     `Kỳ vọng lợi nhuận (CME, ${p.horizon} năm): ${OPT_KEYS.map((k) => `${LABEL[k]} ${nf(c.r[k], 1)}%`).join(" · ")}.`,
     other > 0 && `Tài sản khác (${money(other)}) không tính vào phân bổ.`,

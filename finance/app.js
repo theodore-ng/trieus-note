@@ -5,7 +5,7 @@
 const KEY = "quyvang_v1";
 const PRICE_URLS = ["https://raw.githubusercontent.com/theodore-ng/trieus-note/main/data/prices.json", "../data/prices.json"];
 const PNJ_URL = "https://edge-api.pnj.io/ecom-frontend/v1/get-gold-price?zone=00";
-const DEFAULT_SETTINGS = { minKeep: 0, dcaMonths: 12, tranche: 1, extra: 1, premHigh: 10, premLow: 3, xauConfirm: 4450, xauSupport: 3900 };
+const DEFAULT_SETTINGS = { minKeep: 0, dcaMonths: 12, tranche: 1, extra: 1, premHigh: 10, premLow: 3, xauConfirm: 4450, xauSupport: 3900, conflictShare: 0.5 };
 
 /* Gold kinds: valued at the matching buy price; "other" uses the price the user enters (million/lượng). */
 const GOLD_KINDS = { sjc: "SJC miếng", ring: "Nhẫn 9999", other: "Khác (nhập giá)" };
@@ -255,13 +255,18 @@ function glide(st) {
   const month = today().slice(0, 7);
   const soldThisMonth = st.sales.filter((x) => x.date.startsWith(month)).reduce((s, x) => s + x.luong, 0);
   const pause = [], extra = [];
-  if (prem * 100 < g.premLow) pause.push(`premium ${pct(prem)} < ${g.premLow}%`);
-  if (xau && xau < g.xauSupport) pause.push(`vàng TG $${nf(xau, 0)} < $${nf(g.xauSupport, 0)}`);
-  if (prem * 100 > g.premHigh) extra.push(`premium ${pct(prem)} > ${g.premHigh}%`);
+  const premLowHit = prem * 100 < g.premLow, supportHit = xau && xau < g.xauSupport, premHighHit = prem * 100 > g.premHigh;
+  if (premLowHit) pause.push(`premium ${pct(prem)} < ${g.premLow}%`);
+  if (supportHit) pause.push(`vàng TG $${nf(xau, 0)} < $${nf(g.xauSupport, 0)}`);
+  if (premHighHit) extra.push(`premium ${pct(prem)} > ${g.premHigh}%`);
   if (xau >= g.xauConfirm) extra.push(`vàng TG $${nf(xau, 0)} ≥ $${nf(g.xauConfirm, 0)}`);
   let qty, why;
-  // both a pause and a sell-more signal: the pause rule wins (decision 07/11/2026); say so instead of hiding the conflict
-  if (pause.length) { qty = 0; why = pause.join(", ") + " → tạm dừng bán" + (extra.length ? ` (quy tắc tạm dừng được ưu tiên hơn tín hiệu bán thêm: ${extra.join(", ")})` : ""); }
+  // decision 04/12/2026 (option 3): world gold below support but premium high → sell part of the tranche (conflictShare, default ½)
+  // to lock in some of the premium; a low premium still pauses. Same rule in finance/run.py.
+  const share = g.conflictShare ?? 0.5;
+  if (premLowHit) { qty = 0; why = pause.join(", ") + " → tạm dừng bán"; }
+  else if (supportHit && premHighHit && share > 0) { qty = g.tranche * share; why = `vàng TG $${nf(xau, 0)} < $${nf(g.xauSupport, 0)} nhưng premium ${pct(prem)} > ${g.premHigh}% → bán ${nf(qty, 2)} lượng (${nf(share * 100, 0)}% đợt) để giữ một phần premium`; }
+  else if (pause.length) { qty = 0; why = pause.join(", ") + " → tạm dừng bán"; }
   else if (extra.length) { qty = g.tranche + g.extra; why = extra.join(", ") + " → bán thêm 1 đợt"; }
   else { qty = g.tranche; why = `premium ${pct(prem)}, vàng TG $${nf(xau, 0)} trong vùng bình thường`; }
   qty = Math.min(qty, remaining);
@@ -378,7 +383,7 @@ function render() {
   $("#glideSchedule").innerHTML = g.remaining <= 0 ? "" :
     `<div class="chips">${sched.map((s) => `<span class="sch${s.now ? " now" : ""}${s.pause ? " pause" : ""}"><small>${s.label}</small><b>${s.pause ? "dừng" : nf(s.q, s.q % 1 ? 1 : 0) + " lượng"}</b></span>`).join("")}</div>
      <p class="muted small">Dự kiến hoàn tất: <b>${sched.at(-1)?.label || "—"}</b> (${sched.length} tháng). Các tháng sau tính theo nhịp cơ bản ${gs.tranche} lượng/tháng; khi đến kỳ sẽ tăng/giảm theo premium và giá vàng.</p>`;
-  $("#glideRule").textContent = `Số lượng giữ lại đi theo phân bổ chiến lược đang chọn. Quy tắc (chỉnh ở mục bên dưới): ${gs.tranche} lượng/tháng; bán thêm ${gs.extra} khi premium > ${gs.premHigh}% hoặc vàng TG ≥ $${gs.xauConfirm}; dừng khi premium < ${gs.premLow}% hoặc vàng TG < $${gs.xauSupport}. Tiền thu về: quỹ khẩn cấp → tiết kiệm bậc thang 3–6–12 tháng.`;
+  $("#glideRule").textContent = `Số lượng giữ lại đi theo phân bổ chiến lược đang chọn. Quy tắc (chỉnh ở mục bên dưới): ${gs.tranche} lượng/tháng; bán thêm ${gs.extra} khi premium > ${gs.premHigh}% hoặc vàng TG ≥ $${gs.xauConfirm}; dừng khi premium < ${gs.premLow}% hoặc vàng TG < $${gs.xauSupport}, riêng khi vàng TG dưới hỗ trợ mà premium > ${gs.premHigh}% thì bán ${nf((gs.conflictShare ?? 0.5) * 100, 0)}% đợt. Tiền thu về: quỹ khẩn cấp → tiết kiệm bậc thang 3–6–12 tháng.`;
 
   // Overview: passive income, gold-weight reduction progress, 3M NAV
   const pc = planCfg(), mixNow = currentMix(st), inv = Object.values(mixNow).reduce((a, b) => a + b, 0);

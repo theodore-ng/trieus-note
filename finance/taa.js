@@ -167,6 +167,7 @@ function exportRunPlan(st) {
       keep_luong: goldKeep(st).keep, tranche_luong: gs.tranche, extra_tranche_luong: gs.extra,
       premium_high: gs.premHigh / 100, premium_low: gs.premLow / 100,
       world_usd_levels: { confirm_bottom: gs.xauConfirm, support: gs.xauSupport },
+      support_high_premium_share: gs.conflictShare ?? 0.5,
     },
   };
   const a = document.createElement("a");

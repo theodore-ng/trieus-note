@@ -2,6 +2,9 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.21.2 – 04/12/2026
+- Finance › lộ trình bán vàng (quyết định 04/12/2026): khi vàng TG dưới ngưỡng hỗ trợ nhưng premium trên ngưỡng cao, bán **nửa đợt** (0,5 lượng) thay vì tạm dừng, để giữ một phần premium mà vẫn tiếp tục chuyển dịch cơ cấu. Premium dưới ngưỡng thấp vẫn dừng hẳn. Tỷ lệ chỉnh được ở Chỉnh quy tắc ("Dưới hỗ trợ + premium cao: bán (phần đợt)", mặc định 0,5); file "Xuất cho run.py" mang theo tỷ lệ này.
+
 ## 3.21.1 – 04/12/2026
 - Trang chủ: icon của Rounds đổi từ micro (từ thời app còn là ghi âm tóm tắt bệnh án) sang ống nghe, hợp với quản lý bệnh nhân theo buồng và lịch mổ.
 - Finance: khi cùng lúc có tín hiệu tạm dừng bán vàng (vàng TG dưới ngưỡng hỗ trợ) và tín hiệu bán thêm (premium cao), Việc cần làm và Rà soát danh mục nói rõ quy tắc tạm dừng đang được ưu tiên, thay vì vừa ghi "premium cao, có lợi khi bán" vừa ghi "tạm dừng". Quy tắc không đổi.

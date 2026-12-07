@@ -426,26 +426,32 @@ function route() {
   if (h === 'or') return renderOR();
   if (h === 'tools') return renderTools();
   if (h === 'layout') return renderLayout();
+  if (h === 'ward') return renderWard();
   const g = h.match(/^bed\/([^/]+)\/(\d+)$/);
   if (g && roomById(g[1])) return renderBed(g[1], +g[2]);
   const m = h.match(/^case\/([^/]+)(?:\/(record|review|heparin|export))?$/);
   if (m && caseById(m[1])) return renderCase(caseById(m[1]), m[2] || (caseById(m[1]).form ? 'review' : 'record'));
-  renderWard();
+  // 3.22.0: OR is the home tab (Ward / Records are in development); the hash is set so the OR-only checks (location.hash === '#or') hold
+  history.replaceState(null, '', '#or');
+  renderOR();
 }
 window.addEventListener('hashchange', route);
 const go = h => { if (location.hash === '#' + h) route(); else location.hash = h; };
 // main app tabs (top-level pages only; bed / case / layout pages have a back button)
-const APP_TABS = [['', 'Ward'], ['or', 'OR'], ['records', 'Records'], ['tools', 'Utilities'], ['settings', 'Settings']];
+// 3.22.0: OR and Utilities are the tabs in use, so they come first; Ward and Records are dimmed as in development (DEV_TABS),
+// a tap only shows a note. Their pages and data are kept (#ward still opens the ward).
+const APP_TABS = [['or', 'OR'], ['tools', 'Utilities'], ['ward', 'Ward'], ['records', 'Records'], ['settings', 'Settings']];
+const DEV_TABS = new Set(['ward', 'records']);
 // simple line icons (24×24, stroke = currentColor)
 const TAB_ICON = {
-  '': '<path d="M3 18V8m0 6h18v4M7 11h5a2 2 0 0 1 2 2v1M21 18v-5a2 2 0 0 0-2-2h-3"/><circle cx="6.5" cy="11" r="1.5"/>',
+  ward: '<path d="M3 18V8m0 6h18v4M7 11h5a2 2 0 0 1 2 2v1M21 18v-5a2 2 0 0 0-2-2h-3"/><circle cx="6.5" cy="11" r="1.5"/>',
   or: '<path d="M4 20 15 9m-2-2 4-4 4 4-4 4zM4 20h5"/>',
   records: '<path d="M4 6a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 13h8"/>',
   tools: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h2m4 0h2M8 16h2m4 0h2"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.9 4.9 7 7m10 10 2.1 2.1M2 12h3m14 0h3M4.9 19.1 7 17m10-10 2.1-2.1"/>',
 };
-const appTabs = cur => `<nav class="apptabs" role="tablist">${APP_TABS.map(([h, l]) => `<button type="button" role="tab" data-h="${h}" aria-selected="${h === cur}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${TAB_ICON[h]}</svg><span>${l}</span></button>`).join('')}</nav>`;
-const wireTabs = () => $app.querySelectorAll('.apptabs [data-h]').forEach(b => (b.onclick = () => go(b.dataset.h)));
+const appTabs = cur => `<nav class="apptabs" role="tablist">${APP_TABS.map(([h, l]) => `<button type="button" role="tab" data-h="${h}" aria-selected="${h === cur}"${DEV_TABS.has(h) && h !== cur ? ' aria-disabled="true" class="dev" title="In development"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${TAB_ICON[h]}</svg><span>${l}</span></button>`).join('')}</nav>`;
+const wireTabs = () => $app.querySelectorAll('.apptabs [data-h]').forEach(b => (b.onclick = () => (b.classList.contains('dev') ? toast(`${b.textContent.trim()} is in development`) : go(b.dataset.h))));
 // 3.15.0: SVG icons instead of emoji (consistent stroke with the bottom tab bar; decorative, the button text / aria-label names it)
 const ICON = {
   mic: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>',
@@ -1252,7 +1258,7 @@ function bedHtml(r, b) {
 }
 function renderWard() {
   const rooms = S.ward.rooms;
-  $app.innerHTML = `${appTabs('')}
+  $app.innerHTML = `${appTabs('ward')}
     ${Cred.banner()}
     ${rooms.length ? rooms.map(r => {
       const n = Array.from({ length: r.beds }, (_, i) => bedCase(r.id, i + 1)).filter(Boolean).length;
@@ -1402,7 +1408,7 @@ function renderLayout() {
       const r = rows[+el.dataset.i], v = n => el.querySelector(`[name=${n}]`).value;
       r.no = v('no').trim(); r.rows = [clampRow(v('r1')), ...(parseInt(v('r2'), 10) > 0 ? [clampRow(v('r2'))] : [])];
     });
-    document.getElementById('back').onclick = () => go('');
+    document.getElementById('back').onclick = () => go('ward');
     document.getElementById('addroom').onclick = () => { read(); rows.push({ id: uid(), no: '', rows: [4] }); draw(); $app.querySelector('.room-ed:last-child [name=no]')?.focus(); };
     $app.querySelectorAll('.room-ed .del').forEach(b => (b.onclick = () => { read(); rows.splice(+b.closest('.room-ed').dataset.i, 1); draw(); }));
     $app.querySelectorAll('.room-ed .up').forEach(b => (b.onclick = () => { read(); const i = +b.closest('.room-ed').dataset.i; [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; draw(); }));
@@ -1430,7 +1436,7 @@ function renderLayout() {
       // every patient must stay in a bed: refuse a layout that removes an occupied bed
       if (moved.length) return alert(`Cannot save: these beds still have a patient —\n${moved.map(c => `Room ${roomById(c.loc.room)?.no || '?'} · Bed ${c.loc.bed}: ${caseName(c)}`).join('\n')}\n\nArchive or discharge them first (touch and hold the patient on the Ward), then remove the bed.`);
       S.ward.rooms = final; S.cases.forEach(c => { if (c.loc) { const r = roomById(c.loc.room); if (r && patientOf(c).phong !== r.no) { c.bn = { ...patientOf(c), phong: r.no }; touch(c); } } });
-      saveWard(); toast('Ward layout saved'); go('');
+      saveWard(); toast('Ward layout saved'); go('ward');
     };
   };
   draw();
@@ -1527,7 +1533,7 @@ function actionForm(a, i, cur) {
 }
 const cmdDraft = {};
 function renderBed(rid, b) {
-  const r = roomById(rid); if (!r || b > r.beds) return go('');
+  const r = roomById(rid); if (!r || b > r.beds) return go('ward');
   let pending = null;
   const draw = () => {
     const cur = bedCase(rid, b), pt = cur && patientOf(cur);
@@ -1537,7 +1543,7 @@ function renderBed(rid, b) {
       <div class="row sheet-act"><button type="button" class="grow" id="open">${cur.form ? 'Edit summary →' : 'Open record →'}</button>${cur.discharge ? '' : '<button type="button" class="ghost" id="dc">Discharge</button>'}<button type="button" class="ghost" id="arch">Archive</button></div>` : `<div class="card bedpt"><p class="muted" style="margin:0">Empty bed.</p><button type="button" class="ghost" id="manual">Admit manually</button></div>`}
       <div id="cmdprev"></div>
       <p class="small muted" style="margin:0">Command bar below: speak or type, e.g. “Bệnh nhân mới, 68 tuổi, đái tháo đường” · “Xuất viện hôm nay” · “Loét gót chân phải 2 cm” · “Cần làm siêu âm Doppler”. The AI shows the changes to check before anything is saved; names are replaced by [TÊN] before sending.</p>`;
-    document.getElementById('back').onclick = () => go('');
+    document.getElementById('back').onclick = () => go('ward');
     if (cur) {
       document.getElementById('open').onclick = () => go('case/' + cur.id);
       $app.querySelectorAll('.sheet .sx[data-k]').forEach(x => (x.onclick = () => go(`case/${cur.id}/${cur.form ? 'review' : 'record'}`)));
@@ -1603,7 +1609,7 @@ function renderCase(c, tab) {
     </div>
     <div id="pane" style="display:grid;gap:12px"></div>`;
   document.getElementById('back').onclick = () => go(c.loc ? `bed/${c.loc.room}/${c.loc.bed}` : c.archived || c.discharge ? 'records' : '');
-  document.getElementById('delcase').onclick = () => { if (confirm(`Permanently delete "${caseName(c)}"${c._s ? ' (also on Supabase)' : ''}?`)) { forget(c.id); go(''); } };
+  document.getElementById('delcase').onclick = () => { if (confirm(`Permanently delete "${caseName(c)}"${c._s ? ' (also on Supabase)' : ''}?`)) { forget(c.id); go('ward'); } };
   wirePatientForm(c, $app.querySelector('.casehead'));
   $app.querySelectorAll('.tabs [data-t]').forEach(b => (b.onclick = () => go(`case/${c.id}/${b.dataset.t}`)));
   document.querySelector('.dock')?.remove();

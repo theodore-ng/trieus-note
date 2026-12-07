@@ -2,6 +2,11 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.22.0 – 07/12/2026
+- Rounds: thanh tab xếp lại theo mức dùng thực tế: **OR → Utilities → Ward → Records → Settings**. Mở Rounds (cả từ trang chủ) vào thẳng OR thay cho Ward.
+- Ward và Records hiện mờ, nhãn "· dev" (đang phát triển); chạm vào chỉ báo "… is in development". Dữ liệu bệnh nhân và các trang này vẫn giữ nguyên; mở `rounds/#ward` vẫn vào được Ward nếu cần.
+- Trang chủ: mô tả thẻ Rounds đổi thành "OR schedule, statistics, bedside tools."
+
 ## 3.21.4 – 04/12/2026
 - Finance › lộ trình bán vàng: không bán 0,5 lượng nữa vì thực tế không bán lẻ được nửa lượng. Khi vàng TG dưới ngưỡng hỗ trợ nhưng premium trên ngưỡng cao, mặc định **bán 1 đợt cơ bản** (1 lượng), bỏ phần bán thêm vì vàng TG đang yếu. Chỉnh quy tắc đổi ô tỷ lệ thành lựa chọn "Bán 1 đợt (không bán thêm)" / "Tạm dừng". Cài đặt cũ 0,5 được hiểu là "Bán 1 đợt". `run.py` và file "Xuất cho run.py" dùng cùng quy tắc.
 

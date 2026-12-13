@@ -299,7 +299,7 @@
     return norm({ id: await stableId(`apple-notes|${title || first}|${a.created ?? ""}`), title: title || first || "(Untitled)", body: b, created_at: created, updated_at: modified, tags });
   }
 
-  /** Create a note from shared text (shortcut or Paste button): first line = title, tag #iPhone; identical content is not re-created. */
+  /** Create a note from shared text (iPhone shortcut; the Paste button was removed in 3.22.1): first line = title, tag #iPhone; identical content is not re-created. */
   async function addShared({ title = "", body = "", folder = "" }, ask) {
     const n = await fromApple({ title, body, folder });
     n.id = await stableId(`apple-share|${n.title}|${n.body}`);
@@ -322,16 +322,6 @@
     if (!ok) history.replaceState(null, "", location.pathname);
     return ok;
   }
-  // Paste button: turn the copied text (e.g. Select All in Apple Notes › Copy) into a new note
-  $("#btnPaste").onclick = async () => {
-    let text = "";
-    try { text = await navigator.clipboard.readText(); } catch { /* the browser blocked clipboard access */ }
-    if (!text.trim()) {
-      alert("Could not read the clipboard. Tap New, then long-press in the content box › Paste.");
-      return;
-    }
-    await addShared({ body: text }, false);
-  };
 
   // + GitHub: paste a repo link → Summary + Review note (github.js). If it exists, refresh the numbers and keep "My notes".
   $("#btnGithub").onclick = async () => {

@@ -2,6 +2,10 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.22.1 – 13/12/2026
+- Notes: bỏ nút **Paste** (người dùng không dùng); hàng nút chỉ còn **+ GitHub**. Nhận ghi chú từ phím tắt iPhone (`#import&body=…`) vẫn giữ.
+- Build Danh mục kỹ thuật: chữ trích từ PDF Bộ Y tế được lưu lại trên máy, `build_all.py` từ ~40 s còn ~3 s; trang build ra không đổi.
+
 ## 3.22.0 – 07/12/2026
 - Rounds: thanh tab xếp lại theo mức dùng thực tế: **OR → Utilities → Ward → Records → Settings**. Mở Rounds (cả từ trang chủ) vào thẳng OR thay cho Ward.
 - Ward và Records hiện mờ, nhãn "· dev" (đang phát triển); chạm vào chỉ báo "… is in development". Dữ liệu bệnh nhân và các trang này vẫn giữ nguyên; mở `rounds/#ward` vẫn vào được Ward nếu cần.

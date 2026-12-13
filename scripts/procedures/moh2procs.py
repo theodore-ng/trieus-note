@@ -3,6 +3,7 @@ Usage: python moh2procs.py moh_map.json <folder with the PDFs> moh.json
 Each item: {t, h (HTML in the same format as docx2procs: p.h2/p.h3/p.li), ref, url, vol, n, cr?, rel?, g?}.
 Text is extracted automatically from the PDF: paragraphs are re-joined by punctuation, tables may be misaligned."""
 import html, json, os, re, sys
+import pypdf
 from pypdf import PdfReader
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -14,8 +15,20 @@ H2 = re.compile(r"^(\d{1,2})\.\s+(\S.*)$")
 H3 = re.compile(r"^(\d{1,2}\.\d{1,2}(?:\.\d{1,2})?)\.?\s+(\S.*)$")
 UP = lambda s: s == s.upper() and any(c.isalpha() for c in s)
 
-def load(vol):
-    f = os.path.join(pdf_dir, M["vols"][vol]["file"])
+def pdf_lines(f):
+    """Non-empty text lines of a PDF. Text extraction of the ~1,250 pages took ~35 s of each build, so the result is cached
+    next to the PDFs (outside the repo) in .text-cache/, keyed by file size, mtime and pypdf version; any change re-extracts."""
+    st = os.stat(f)
+    key = f"{st.st_size}-{st.st_mtime_ns}-{pypdf.__version__}"
+    cdir = os.path.join(os.path.dirname(f), ".text-cache")
+    cpath = os.path.join(cdir, os.path.basename(f) + ".json")
+    try:
+        with open(cpath, encoding="utf-8") as fh:
+            c = json.load(fh)
+        if c.get("key") == key:
+            return c["lines"]
+    except (OSError, ValueError):
+        pass
     lines = []
     for p in PdfReader(f).pages:
         for l in (p.extract_text() or "").split("\n"):
@@ -23,6 +36,13 @@ def load(vol):
             if not s or re.fullmatch(r"\d{1,3}", s):  # blank line, page number
                 continue
             lines.append(s)
+    os.makedirs(cdir, exist_ok=True)
+    with open(cpath, "w", encoding="utf-8") as fh:
+        json.dump({"key": key, "lines": lines}, fh, ensure_ascii=False)
+    return lines
+
+def load(vol):
+    lines = pdf_lines(os.path.join(pdf_dir, M["vols"][vol]["file"]))
     # skip the table of contents: content starts after the last "DANH MỤC CÁC TỪ VIẾT TẮT" + abbreviations table; look for procedure titles after that
     start = max(i for i, l in enumerate(lines) if l.startswith("DANH MỤC CÁC TỪ VIẾT TẮT"))
     return lines[start:]

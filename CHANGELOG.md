@@ -2,6 +2,9 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.22.2 – 16/12/2026
+- Rounds › OR: nhận cả email lịch mổ không có chữ "lịch mổ" trong tiêu đề (phòng mổ có lúc gửi tiêu đề trống, bản chuyển tay chỉ còn "Fwd:"): tìm thêm theo tên file "CHƯƠNG TRÌNH …"; ngày lấy từ tiêu đề → tên file → dòng tiêu đề trong bảng. Áp dụng cho Schedule, Statistics và nút Update OR schedule → Calendar.
+
 ## 3.22.1 – 13/12/2026
 - Notes: bỏ nút **Paste** (người dùng không dùng); hàng nút chỉ còn **+ GitHub**. Nhận ghi chú từ phím tắt iPhone (`#import&body=…`) vẫn giữ.
 - Build Danh mục kỹ thuật: chữ trích từ PDF Bộ Y tế được lưu lại trên máy, `build_all.py` từ ~40 s còn ~3 s; trang build ra không đổi.

@@ -5,7 +5,9 @@
    The spreadsheet is never stored; only the event title + description (case count, OR, order, English procedure name) leave the browser. */
 const ORS = (() => {
   const DEPARTMENT = "pt tim";
-  const EMAIL_QUERY = "has:attachment (filename:xlsx OR filename:xls) subject:(lịch mổ)"; // 3.14.3: .xls too (SheetJS reads both)
+  // 3.14.3: .xls too (SheetJS reads both). 3.22.2: or the file name "CHƯƠNG TRÌNH …" — the OR sometimes sends with an empty
+  // subject, and a hand-forwarded copy is then just "Fwd:"; the date comes from the file name or the sheet's title rows
+  const EMAIL_QUERY = 'has:attachment (filename:xlsx OR filename:xls) {subject:(lịch mổ) filename:"chương trình"}';
   const LABEL = "schedule-processed";
   const PREFIX = "OR Schedule";
   const COLS = { order: "STT", room: "PMO", dept: "KHOA", diagnosis: "CHẨN ĐOÁN", procedure: "PP PHẨU THUẬT" };
@@ -210,16 +212,18 @@ const ORS = (() => {
       try {
         const msg = await api(token, `${GM}/messages/${id}?format=full`);
         const subject = (msg.payload?.headers || []).find(h => h.name.toLowerCase() === "subject")?.value || "";
-        res.date = opDate(subject);
-        if (!res.date) { res.status = "nodate"; out.push(res); continue; }
         const flat = [], stack = [...(msg.payload?.parts || [])];
         while (stack.length) { const p = stack.pop(); if (p.parts?.length) stack.push(...p.parts); else flat.push(p); }
         const part = flat.find(isSheet);
-        let ops = null;
+        let raw = null;
         if (part?.body?.attachmentId) {
           const att = await api(token, `${GM}/messages/${id}/attachments/${part.body.attachmentId}`);
-          ops = await enrichSafe(parseRows(readXlsx(b64(att.data))), enrich);
+          raw = parseRows(readXlsx(b64(att.data)));
         }
+        // date: subject → attachment file name → sheet title rows (3.22.2: empty / "Fwd:" subjects)
+        res.date = opDate(subject) || opDate(part?.filename || "") || raw?.sheetDate || null;
+        if (!res.date) { res.status = "nodate"; out.push(res); continue; }
+        const ops = raw && await enrichSafe(raw, enrich);
         if (ops && ops.length) {
           const ev = await api(token, `${calBase}?singleEvents=true&timeMin=${res.date}T00:00:00%2B07:00&timeMax=${res.date}T23:59:59%2B07:00&fields=items(summary)`);
           const { title, description } = eventText(ops);

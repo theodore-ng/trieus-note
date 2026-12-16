@@ -793,7 +793,7 @@ async function orRun() {
     res.forEach(r => r.date && r.ops && orStore(r.date, r.ops, r.ai, r.aiError, r.ops.headers));
     if (location.hash === '#or') renderOR();
     const d = x => (x ? x.split('-').reverse().join('/') : '—');
-    const MSG = { created: '✓ Added to Calendar', exists: 'Already in Calendar', nocases: 'No Pt tim cases', noxlsx: 'No .xlsx attachment', nodate: 'No date in the email subject', error: '✗ Error (will retry next time)' };
+    const MSG = { created: '✓ Added to Calendar', exists: 'Already in Calendar', nocases: 'No Pt tim cases', noxlsx: 'No .xlsx attachment', nodate: 'No date in the email or sheet', error: '✗ Error (will retry next time)' };
     Or.st = res.some(r => r.status === 'error') ? 'err' : 'ok';
     orShow(res.length ? `<ul class="orlist">${res.map(r => `<li class="${r.status}"><b>${d(r.date)}</b> · ${MSG[r.status] || r.status}${r.title ? `<br><small>${esc(r.title)}</small>` : ''}${r.ai ? ' <em class="tag">AI</em>' : r.aiError ? `<br><small>AI unavailable (${esc(r.aiError)}) — keyword rules used</small>` : ''}${r.error ? `<br><small>${esc(r.error)}</small>` : ''}</li>`).join('')}</ul>`
       : `<p class="small muted">No new schedule emails in the last ${C.orDays || 2} days.</p>`);

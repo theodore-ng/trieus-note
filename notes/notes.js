@@ -349,6 +349,36 @@
     b.disabled = false;
   };
 
+  // + PACS: paste a VR-PACS share link → a queued note. The PC downloads the study (vrpacs_notes.py in the private
+  // slicer-vascular-planner repo: the browser cannot reach the hospital's http server), then writes the summary
+  // here, removes the link and turns the tag pacs-queued into pacs-done (pacs-error with the reason on failure).
+  /** …/viewershare/?params=<base64 JSON {sid, link}> → {sid, link}; null if it is not a share link. */
+  function pacsLink(url) {
+    try {
+      const u = new URL(String(url || "").trim());
+      const p = u.searchParams.get("params");
+      if (!/\/viewershare\/?$/.test(u.pathname) || !p) return null;
+      const j = JSON.parse(atob(p.replace(/[ -]/g, "+").replace(/_/g, "/")));
+      return j && j.sid && j.link ? { sid: String(j.sid), link: String(j.link) } : null;
+    } catch { return null; }
+  }
+  $("#btnPacs").onclick = async () => {
+    const url = (prompt("Paste a VR-PACS share link (…/viewershare/?params=…):") || "").trim();
+    if (!url) return;
+    const p = pacsLink(url);
+    if (!p) { alert("That is not a VR-PACS share link (…/viewershare/?params=…)."); return; }
+    const id = await stableId(`pacs|${p.sid}|${p.link}`);
+    const have = byId(id);
+    if (have) { alert(`This link is already in a note ("${have.title}").`); location.hash = id; return; }
+    const t = now();
+    const n = norm({ id, created_at: t, updated_at: t, title: `PACS study · queued ${fmt(t)}`, tags: ["pacs", "pacs-queued"],
+      body: [`**Link:** ${url}`, "", "_Waiting for the PC: run `vrpacs_notes.py` there to download the CTA and non-contrast series to C:\\DICOM data. The link is removed from this note after the download._", "", GH.MINE, ""].join("\n") });
+    notes.push(n);
+    try { await store.put(n); state("PACS link queued ✓"); } catch (e) { notes.pop(); alert("Could not save: " + e.message); return; }
+    ui.view = "all"; ui.mode = "view"; saveUi();
+    location.hash = id;
+  };
+
   // Empty Trash (permanently delete every note in the trash)
   $("#btnEmptyTrash").onclick = async () => {
     const trash = notes.filter((n) => n.deleted_at);

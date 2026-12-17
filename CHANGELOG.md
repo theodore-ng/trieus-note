@@ -2,6 +2,9 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.24.0 – 17/12/2026
+- Notes: nút **+ PACS** cạnh + GitHub. Dán link chia sẻ VR-PACS (`…/viewershare/?params=…`) → ghi chú có tag `pacs`, `pacs-queued`. Trình duyệt không tự tải được (server bệnh viện dùng http): trên PC chạy `vrpacs_notes.py` (repo riêng slicer-vascular-planner) để tải CTA + series không cản quang dạng nén vào `C:\DICOM data`, rồi ghi tóm tắt (tên rút gọn, ngày chụp, thư mục, series, dung lượng) vào ghi chú, xoá link, đổi tag thành `pacs-done`; lỗi (link hết hạn…) → `pacs-error` kèm lý do, giữ link để thử lại. Phần "## My notes" được giữ.
+
 ## 3.23.2 – 17/12/2026
 - Rounds › Settings › Data: hiện trạng thái đồng bộ (trước chỉ ở tab Records, đang ẩn dạng dev); tiêu đề mục ghi synced / sync failed / this device only; dòng thống kê OR chỉ ghi "saved to your account" khi đồng bộ thật sự chạy.
 

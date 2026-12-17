@@ -33,10 +33,12 @@ const TN = (() => {
   async function exportAll() {
     const u = await currentUser();
     if (!u) throw new Error("Not signed in");
+    const missing = []; // tables never created in this Supabase project (e.g. Rounds sync not set up): exported as null
     async function all(table) {
       const rows = [];
       for (let i = 0; ; i += 1000) {
         const { data, error } = await sb.from(table).select("*").eq("user_id", u.id).range(i, i + 999);
+        if (error && (error.code === "PGRST205" || error.code === "42P01" || /schema cache|does not exist/i.test(error.message || ""))) { missing.push(table); return null; }
         if (error) throw new Error(`${table}: ${error.message}`);
         rows.push(...data);
         if (data.length < 1000) return rows;
@@ -47,8 +49,10 @@ const TN = (() => {
       const k = localStorage.key(i);
       if (/^(trieusnote_|quyvang_)/.test(k) && k !== "quyvang_datacache_v1") local[k] = localStorage.getItem(k);
     }
-    return { kind: "trieusnote-archive", v: 1, exported: new Date().toISOString(), app: version(), account: u.email,
+    const out = { kind: "trieusnote-archive", v: 1, exported: new Date().toISOString(), app: version(), account: u.email,
       portfolios: await all("portfolios"), notes: await all("notes"), ttba_cases: await all("ttba_cases"), localStorage: local };
+    out.missingTables = missing;
+    return out;
   }
 
   /** Version = the ?v= parameter of style.css (bumped on every deploy). */

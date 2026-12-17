@@ -2,6 +2,9 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.23.1 – 17/12/2026
+- Export all data: bảng chưa được tạo trên Supabase (vd `ttba_cases` khi Rounds chưa bật đồng bộ) không làm hỏng việc xuất; file ghi `null` + `missingTables`, dữ liệu của mục đó lấy từ `localStorage` của máy đang dùng, và có thông báo sau khi tải.
+
 ## 3.23.0 – 17/12/2026
 - App cá nhân: một tài khoản duy nhất. Bỏ bảng `profiles`, vai trò admin/user và nhãn "Quản trị" ở Finance; tên hiển thị lấy từ email đăng nhập. Trang đăng nhập không còn câu "tài khoản do quản trị viên tạo".
 - Trang chủ: nút **Export all data** (khi đã đăng nhập) tải một file JSON lưu trữ toàn bộ dữ liệu của tài khoản: `portfolios` (Finance), `notes` (kể cả lưu trữ, thùng rác), `ttba_cases` (ca bệnh Rounds, sơ đồ phòng, thống kê OR, cài đặt `__cfg`), cùng cài đặt của app trên máy đang dùng (không gồm token Google, không gồm bộ đệm giá thị trường). Đọc theo trang 1.000 dòng; lỗi ở bảng nào thì báo lỗi, không xuất file thiếu.

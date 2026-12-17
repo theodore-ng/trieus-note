@@ -1953,13 +1953,14 @@ function renderSettings() {
       </ol></details>
       <button type="button" id="saveor">Save</button>
     </div></details>
-    ${sec('data', 'Data', `${S.cases.length} case${S.cases.length === 1 ? '' : 's'} · auto-delete ${C.keepDays > 0 ? C.keepDays + ' days' : 'off'}`, false)}
+    ${sec('data', 'Data', `${S.cases.length} case${S.cases.length === 1 ? '' : 's'} · ${{ on: 'synced', err: 'sync failed' }[Sync.state] || 'this device only'}`, false)}
+      <p class="small" style="margin:0 0 8px">${syncLine()}</p>
       <label>Auto-delete cases after (days)
         <input id="keep" type="number" min="0" max="365" step="1" value="${C.keepDays}">
         <small>Counted from the last edit; 0 = never.</small>
       </label>
       <button type="button" id="savekeep">Save</button>
-      <p class="small muted" style="margin:6px 0 0">OR statistics: ${Object.keys(orStats).length} days${Sync.user ? ', saved to your account' : ' on this device'}.</p>
+      <p class="small muted" style="margin:6px 0 0">OR statistics: ${Object.keys(orStats).length} days${Sync.state === 'on' ? ', saved to your account' : ' on this device'}.</p>
       <button type="button" class="ghost" id="statimp">Import OR statistics (.json)</button><input type="file" id="statfile" accept=".json,application/json" hidden>
       <button type="button" id="wipe" class="danger">Delete all cases (${S.cases.length})</button>
     </div></details>`;

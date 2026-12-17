@@ -2,6 +2,9 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.23.2 – 17/12/2026
+- Rounds › Settings › Data: hiện trạng thái đồng bộ (trước chỉ ở tab Records, đang ẩn dạng dev); tiêu đề mục ghi synced / sync failed / this device only; dòng thống kê OR chỉ ghi "saved to your account" khi đồng bộ thật sự chạy.
+
 ## 3.23.1 – 17/12/2026
 - Export all data: bảng chưa được tạo trên Supabase (vd `ttba_cases` khi Rounds chưa bật đồng bộ) không làm hỏng việc xuất; file ghi `null` + `missingTables`, dữ liệu của mục đó lấy từ `localStorage` của máy đang dùng, và có thông báo sau khi tải.
 

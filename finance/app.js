@@ -929,14 +929,10 @@ async function afterLogin(u) {
     S = structuredClone(mine); start();
     $("#saveState").textContent = "Đang đồng bộ…";
   }
-  const [{ data: prof }, { data, error }] = await Promise.all([
-    sb.from("profiles").select("username, role").eq("id", u.id).maybeSingle(),
-    sb.from("portfolios").select("data").eq("user_id", u.id).maybeSingle(),
-  ]);
+  const { data, error } = await sb.from("portfolios").select("data").eq("user_id", u.id).maybeSingle();
   $("#userBox").hidden = false;
   $("#acctLocal").hidden = true;
-  $("#userName").textContent = prof?.username || u.email.split("@")[0];
-  $("#userRole").hidden = prof?.role !== "admin";
+  $("#userName").textContent = u.email.split("@")[0]; // personal app (3.23.0): one account, no roles
   if (error) {
     if (mine) { // offline / Supabase down: keep showing the device copy, never save it over the account
       acctReadOnly = "Không kết nối được tài khoản: đang xem bản lưu trên máy, thay đổi chưa được lưu. Tải lại trang khi có mạng.";

@@ -28,7 +28,7 @@ notes/  finance/  procedures/  rounds/   Các mục (mỗi mục có README riê
 data/                   Dữ liệu thị trường JSON (GitHub Actions cập nhật), các mục đọc bằng ../data/
 scripts/                Cập nhật dữ liệu (update_*.py), build Danh mục kỹ thuật (procedures/build_all.py),
                         bản gốc + kiểm tra khớp logic (pad/ → rounds/pad.js, heparin/ → rounds/heparin.js), bản thử để kiểm thử (dev/harness.py)
-supabase/schema.sql     Bảng portfolios, profiles, notes + Row Level Security
+supabase/schema.sql     Bảng portfolios, notes, ttba_cases + Row Level Security
 .github/workflows/prices.yml   Cập nhật dữ liệu 4 lần/ngày (9:15, 11:15, 14:15, 17:15 giờ VN) và commit vào data/
 CHANGELOG.md            Nhật ký phiên bản
 ```
@@ -37,9 +37,10 @@ Mọi mục dùng chung logo ở góc trên trái (bấm để về trang chủ)
 
 ## Dữ liệu và quyền riêng tư
 
-- Repo **không chứa dữ liệu cá nhân**. Dữ liệu người dùng nằm trên Supabase (bảng `portfolios` cho Finance, `notes` cho Notes; Row Level Security: mỗi người chỉ đọc/ghi dòng của mình) hoặc trong `localStorage` của trình duyệt ở chế độ cục bộ.
+- Repo **không chứa dữ liệu cá nhân**. Dữ liệu nằm trên Supabase (bảng `portfolios` cho Finance, `notes` cho Notes, `ttba_cases` cho Rounds; Row Level Security: chỉ tài khoản đã đăng nhập đọc/ghi được) hoặc trong `localStorage` của trình duyệt ở chế độ cục bộ.
 - `config.js` chỉ chứa khóa **publishable/anon** (được phép công khai). **Không bao giờ** đặt khóa `service_role`/secret vào repo.
-- Tự đăng ký đã tắt: tài khoản do quản trị viên tạo. Vai trò (`admin`/`user`) ở bảng `profiles`, không tự sửa được qua API.
+- App cá nhân (từ 3.23.0): một tài khoản duy nhất, tạo trong Supabase › Authentication; tự đăng ký đã tắt; không còn vai trò/bảng `profiles`.
+- Lưu trữ: trang chủ › **Export all data** tải một file JSON gồm mọi dòng của tài khoản (Finance, Notes kể cả lưu trữ/thùng rác, Rounds kể cả cài đặt `__cfg` có khóa Groq) và cài đặt trên máy. Giữ file ở nơi riêng tư, không đưa vào repo.
 - Procedure Catalog, PAD, Heparin tính toàn bộ trên trình duyệt, không gửi dữ liệu đi đâu.
 
 ## Dữ liệu thị trường

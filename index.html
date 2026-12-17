@@ -7,20 +7,21 @@
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#f4efe4">
 <meta name="color-scheme" content="light">
-<link rel="icon" href="logo.svg?v=3.22.2" type="image/svg+xml">
-<link rel="icon" href="favicon-32.png?v=3.22.2" type="image/png" sizes="32x32">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=3.22.2">
+<link rel="icon" href="logo.svg?v=3.23.0" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png?v=3.23.0" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=3.23.0">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" crossorigin="anonymous">
-<link rel="stylesheet" href="style.css?v=3.22.2">
+<link rel="stylesheet" href="style.css?v=3.23.0">
 </head>
 <body>
 <header>
   <div class="headin">
-    <h1><a class="home" href="./" aria-label="Trieu's Note home" title="Trieu's Note"><img class="logo" src="logo.svg?v=3.22.2" alt="Trieu's Note"></a>Trieu's Note</h1>
+    <h1><a class="home" href="./" aria-label="Trieu's Note home" title="Trieu's Note"><img class="logo" src="logo.svg?v=3.23.0" alt="Trieu's Note"></a>Trieu's Note</h1>
     <div id="userBox" class="row wrap gap small" hidden>
       <span>Hi, <b id="userName"></b></span>
+      <button type="button" class="ghost" id="btnArchive" title="Download everything in the account as one JSON file">Export all data</button>
       <button type="button" class="ghost" id="btnLogout">Sign out</button>
     </div>
   </div>
@@ -35,7 +36,7 @@
       <p id="loginErr" class="warn small"></p>
       <button type="submit">Sign in</button>
     </form>
-    <p class="muted small">One account for every section of Trieu's Note. Accounts are created by the administrator.</p>
+    <p class="muted small">Personal app: one account for every section of Trieu's Note.</p>
   </section>
 
   <section id="home" hidden>
@@ -64,8 +65,8 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" crossorigin="anonymous"></script>
-<script src="config.js?v=3.22.2"></script>
-<script src="core.js?v=3.22.2"></script>
+<script src="config.js?v=3.23.0"></script>
+<script src="core.js?v=3.23.0"></script>
 <script>
 (async () => {
   const { $ } = TN;
@@ -76,7 +77,7 @@
     $("#login").hidden = true;
     $("#home").hidden = false;
     if (u) {
-      $("#userName").textContent = (await TN.profile(u)).username;
+      $("#userName").textContent = TN.userName(u);
       $("#userBox").hidden = false;
     } else $("#modeNote").textContent = "Local mode: data is stored only in this browser.";
   }
@@ -93,6 +94,13 @@
     showHome(u);
   };
   $("#btnLogout").onclick = async () => { await TN.signOut(); location.reload(); };
+  $("#btnArchive").onclick = async (e) => {
+    const b = e.currentTarget, t = b.textContent;
+    b.disabled = true; b.textContent = "Exporting…";
+    try { TN.download(`trieusnote-archive-${TN.today()}.json`, await TN.exportAll()); b.textContent = "✓ Exported"; }
+    catch (err) { b.textContent = "Export failed"; alert("Export failed: " + (err.message || err)); }
+    setTimeout(() => { b.textContent = t; b.disabled = false; }, 3000);
+  };
   const u = await TN.currentUser();
   if (u) showHome(u); else $("#login").hidden = false;
 })();

@@ -7,17 +7,12 @@ create table if not exists public.portfolios (
   updated_at timestamptz not null default now()
 );
 
--- Profiles: username and role (admin manages accounts).
-create table if not exists public.profiles (
-  id uuid primary key references auth.users (id) on delete cascade,
-  username text unique not null,
-  role text not null default 'user' check (role in ('admin', 'user')),
-  created_at timestamptz not null default now()
-);
+-- Personal app (3.23.0): one account, created in Authentication -> Users (sign-ups off). The old profiles table
+-- (username + admin/user role) is no longer used; after exporting your data you may remove it:
+--   drop table if exists public.profiles;
 
--- Row Level Security: each user can only read/write their own data.
+-- Row Level Security: only the signed-in account can read/write its rows.
 alter table public.portfolios enable row level security;
-alter table public.profiles enable row level security;
 
 drop policy if exists "portfolio_select_own" on public.portfolios;
 drop policy if exists "portfolio_insert_own" on public.portfolios;
@@ -25,15 +20,6 @@ drop policy if exists "portfolio_update_own" on public.portfolios;
 create policy "portfolio_select_own" on public.portfolios for select using (auth.uid() = user_id);
 create policy "portfolio_insert_own" on public.portfolios for insert with check (auth.uid() = user_id);
 create policy "portfolio_update_own" on public.portfolios for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
-
--- Users can only read their own profile; nobody can change roles through the API (dashboard/SQL only).
-drop policy if exists "profile_select_own" on public.profiles;
-create policy "profile_select_own" on public.profiles for select using (auth.uid() = id);
-
--- Grant admin (run AFTER creating the user in Authentication -> Users), replace <name> with the username:
--- insert into public.profiles (id, username, role)
--- select id, '<name>', 'admin' from auth.users where email = '<name>@quyvang.app'
--- on conflict (id) do update set role = 'admin', username = excluded.username;
 
 -- ===== Trieu's Note › Notes (added 11/2026; 2.3.0: archive, trash, tags). Safe to re-run,
 -- works whether the table is new or was created by 2.0.0 (adds missing columns). =====

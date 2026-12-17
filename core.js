@@ -25,9 +25,30 @@ const TN = (() => {
 
   async function signOut() { try { localStorage.removeItem('rounds_gtok'); } catch {} await sb.auth.signOut(); } // also drop Rounds' 1-hour Google token
 
-  async function profile(u) {
-    const { data } = await sb.from("profiles").select("username, role").eq("id", u.id).maybeSingle();
-    return { username: data?.username || u.email.split("@")[0], role: data?.role || "user" };
+  /** Personal app (3.23.0): one account, no profiles/roles; the display name is the part of the email before "@". */
+  const userName = (u) => u.email.split("@")[0];
+
+  /** Archive of everything the account holds in Supabase + this device's app settings, as one JSON object.
+      Every table is read in pages (Supabase returns at most 1000 rows per request). Throws on any read error. */
+  async function exportAll() {
+    const u = await currentUser();
+    if (!u) throw new Error("Not signed in");
+    async function all(table) {
+      const rows = [];
+      for (let i = 0; ; i += 1000) {
+        const { data, error } = await sb.from(table).select("*").eq("user_id", u.id).range(i, i + 999);
+        if (error) throw new Error(`${table}: ${error.message}`);
+        rows.push(...data);
+        if (data.length < 1000) return rows;
+      }
+    }
+    const local = {}; // app settings/data on this device; not the Google token, not the public market-data cache
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (/^(trieusnote_|quyvang_)/.test(k) && k !== "quyvang_datacache_v1") local[k] = localStorage.getItem(k);
+    }
+    return { kind: "trieusnote-archive", v: 1, exported: new Date().toISOString(), app: version(), account: u.email,
+      portfolios: await all("portfolios"), notes: await all("notes"), ttba_cases: await all("ttba_cases"), localStorage: local };
   }
 
   /** Version = the ?v= parameter of style.css (bumped on every deploy). */
@@ -43,7 +64,7 @@ const TN = (() => {
     URL.revokeObjectURL(a.href);
   }
 
-  return { sb, $, esc, today, currentUser, signIn, signOut, profile, version, download };
+  return { sb, $, esc, today, currentUser, signIn, signOut, userName, exportAll, version, download };
 })();
 // offline support: sw.js sits next to this file at the site root
 if ("serviceWorker" in navigator && document.currentScript) navigator.serviceWorker.register(new URL("sw.js", document.currentScript.src)).catch(() => {});

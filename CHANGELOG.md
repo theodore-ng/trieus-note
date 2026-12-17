@@ -2,6 +2,11 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.23.0 – 17/12/2026
+- App cá nhân: một tài khoản duy nhất. Bỏ bảng `profiles`, vai trò admin/user và nhãn "Quản trị" ở Finance; tên hiển thị lấy từ email đăng nhập. Trang đăng nhập không còn câu "tài khoản do quản trị viên tạo".
+- Trang chủ: nút **Export all data** (khi đã đăng nhập) tải một file JSON lưu trữ toàn bộ dữ liệu của tài khoản: `portfolios` (Finance), `notes` (kể cả lưu trữ, thùng rác), `ttba_cases` (ca bệnh Rounds, sơ đồ phòng, thống kê OR, cài đặt `__cfg`), cùng cài đặt của app trên máy đang dùng (không gồm token Google, không gồm bộ đệm giá thị trường). Đọc theo trang 1.000 dòng; lỗi ở bảng nào thì báo lỗi, không xuất file thiếu.
+- `supabase/schema.sql`: bỏ phần `profiles`; câu `drop table if exists public.profiles;` để tự chạy sau khi đã xuất dữ liệu.
+
 ## 3.22.2 – 16/12/2026
 - Rounds › OR: nhận cả email lịch mổ không có chữ "lịch mổ" trong tiêu đề (phòng mổ có lúc gửi tiêu đề trống, bản chuyển tay chỉ còn "Fwd:"): tìm thêm theo tên file "CHƯƠNG TRÌNH …"; ngày lấy từ tiêu đề → tên file → dòng tiêu đề trong bảng. Áp dụng cho Schedule, Statistics và nút Update OR schedule → Calendar.
 

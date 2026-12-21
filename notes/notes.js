@@ -352,10 +352,12 @@
   // + PACS: paste a VR-PACS share link → a queued note. The PC downloads the study (vrpacs_notes.py in the private
   // slicer-vascular-planner repo: the browser cannot reach the hospital's http server), then writes the summary
   // here, removes the link and turns the tag pacs-queued into pacs-done (pacs-error with the reason on failure).
+  /** A share link as pasted: copied from the PACS without "http://" ("host:port/viewershare/…"), add it. */
+  const pacsUrl = (url) => { const s = String(url || "").trim(); return /^https?:\/\//i.test(s) ? s : "http://" + s; };
   /** …/viewershare/?params=<base64 JSON {sid, link}> → {sid, link}; null if it is not a share link. */
   function pacsLink(url) {
     try {
-      const u = new URL(String(url || "").trim());
+      const u = new URL(pacsUrl(url));
       const p = u.searchParams.get("params");
       if (!/\/viewershare\/?$/.test(u.pathname) || !p) return null;
       const j = JSON.parse(atob(p.replace(/[ -]/g, "+").replace(/_/g, "/")));
@@ -363,8 +365,9 @@
     } catch { return null; }
   }
   $("#btnPacs").onclick = async () => {
-    const url = (prompt("Paste a VR-PACS share link (…/viewershare/?params=…):") || "").trim();
-    if (!url) return;
+    const pasted = (prompt("Paste a VR-PACS share link (…/viewershare/?params=…):") || "").trim();
+    if (!pasted) return;
+    const url = pacsUrl(pasted);  // stored with http:// so the PC's vrpacs_notes.py finds it
     const p = pacsLink(url);
     if (!p) { alert("That is not a VR-PACS share link (…/viewershare/?params=…)."); return; }
     const id = await stableId(`pacs|${p.sid}|${p.link}`);

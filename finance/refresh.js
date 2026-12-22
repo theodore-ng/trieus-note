@@ -24,6 +24,10 @@ function briefLines() {
     const L = P.latest;
     line("Vàng SJC", `Mua ${nf(L.sjc_buy, 1)} · Bán ${nf(L.sjc_sell, 1)} triệu/lượng${livePNJ ? " (giá trực tiếp)" : ""}`, "market", "goldVN");
   });
+  tryLine(() => {
+    const z = goldLag(goldStats()?.s || []);
+    if (z && z.rmse < z.rmseNaive) line("SJC phiên tới", `Mua vào khoảng ${nf(z.fBuy, 1)} tr (${z.fBuy >= z.buy ? "+" : "−"}${nf(Math.abs(z.fBuy - z.buy), 1)} so với ${fmtDate(z.last)}), theo phần thế giới đã đi mà SJC chưa theo${z.live ? `; giá trực tiếp hôm nay ${nf(z.live.buy, 1)} tr` : ""}`, "market", "goldVN");
+  });
   tryLine(() => { const ph = cyclePhase(); if (ph) line("Chu kỳ kinh tế VN", `${ph.name} (${ph.axis}) — lợi thế: ${ph.best}`, "market", "cycleBox"); });
   tryLine(() => {
     const cur = currentMix(derive()), total = Object.values(cur).reduce((a, b) => a + b, 0);
@@ -56,6 +60,8 @@ function briefLines() {
     const m = ageDays(M?.updated), o = OUTLOOK?.asOf, oAge = ageDays(o), v = VNM?.asOf;
     line("Dữ liệu", `Thị trường ${stampTxt(M?.updated)} · tin tức ${stampTxt(NEWS?.updated)} · số liệu VN đến ${v ? fmtDate(v) : "—"} · nhận định vĩ mô ${o ? fmtDate(o) : "—"}`, "market", "outlookBox");
     if (m > 2) line("Lưu ý", `Dữ liệu thị trường đã ${Math.floor(m)} ngày chưa được máy chủ cập nhật.`, "market", null, true);
+    const ga = OUTLOOK?.gold?.asOf || o, gAge = ageDays(ga);
+    if (OUTLOOK?.gold && gAge > 35) line("Lưu ý", `Mục Vàng trong nước: chính sách và cung cầu viết ngày ${fmtDate(ga)} (${Math.floor(gAge)} ngày trước), cần cập nhật hằng tháng: nhờ Claude cập nhật.`, "market", "goldVN", true);
     if (oAge > 35) line("Lưu ý", `Nhận định vĩ mô viết ngày ${fmtDate(o)} (${Math.floor(oAge)} ngày trước). Phần này do Claude viết tay, nút ↻ không tự viết lại được: nhờ Claude cập nhật.`, "market", "outlookBox", true);
   });
   return out;

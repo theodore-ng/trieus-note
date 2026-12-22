@@ -2,6 +2,11 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.25.0 – 22/12/2026
+- Finance › Thị trường › Vàng Việt Nam: khối mới **Độ trễ so với thế giới và dự báo phiên tới**. Biểu đồ SJC mua vào và thế giới quy đổi trong 60 ngày, vùng tô là phần chênh. Mô hình trễ phân phối trên biến động ngày (`goldLag()`, ước lượng lại trên trình duyệt) cho thấy SJC theo khoảng 0,39 phần biến động thế giới trong cùng ngày, 0,73 sau 1 phiên và 0,61 sau 2 phiên; phần còn lại đi vào premium. Khối này so 5 ngày gần nhất với nhịp thường lệ để thấy SJC đang "chưa kịp theo" hay đã theo đúng nhịp, và dự báo giá mua vào của phiên kế tiếp kèm khoảng 8/10. Dự báo chỉ hiện khi kiểm tra ngoài mẫu (ước lượng lại mỗi ngày) tốt hơn cách đoán "giữ giá"; không dự báo từ 3 phiên trở đi vì kiểm tra cho thấy không tốt hơn. Giá SJC trực tiếp hôm nay (chưa có giá thế giới cùng ngày) được để riêng, dùng để đối chiếu.
+- Hộp "Bức tranh mới" (nút ↻) thêm dòng SJC phiên tới.
+- Mục "Vàng trong nước: chính sách và cung cầu" cập nhật đến 22/12/2026 (hạn mức nhập khẩu 2027, Thông tư 56/2026, premium tháng 12, Fed, thuế 0,1% chưa thu). Mục này có ngày riêng (`gold.asOf` trong `vn_outlook.json`) và được cập nhật hằng tháng; nút ↻ nhắc khi đã quá 35 ngày.
+
 ## 3.24.1 – 21/12/2026
 - Notes › + PACS: nhận cả link chia sẻ VR-PACS không có `http://` ở đầu (copy từ PACS thường thiếu, trước đây báo "not a VR-PACS share link"); link được lưu kèm `http://` để chương trình tải trên PC tìm thấy.
 

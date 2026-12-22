@@ -401,10 +401,112 @@ function renderGoldBottom(g) {
   return b;
 }
 
+/** Least squares via normal equations (a handful of columns). null if singular. */
+function ols(X, y) {
+  const k = X[0].length, A = Array.from({ length: k }, () => Array(k + 1).fill(0));
+  X.forEach((x, r) => { for (let i = 0; i < k; i++) { for (let j = 0; j < k; j++) A[i][j] += x[i] * x[j]; A[i][k] += x[i] * y[r]; } });
+  for (let c = 0; c < k; c++) {
+    let p = c;
+    for (let r = c + 1; r < k; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]];
+    if (Math.abs(A[c][c]) < 1e-12) return null;
+    for (let r = 0; r < k; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let j = c; j <= k; j++) A[r][j] -= f * A[c][j]; }
+  }
+  return A.map((row, i) => row[k] / row[i]);
+}
+
+/**
+ * How fast the SJC buy price follows the converted world price (distributed lag on daily log changes):
+ * dSJC(t) = a + c0·dW(t) + c1·dW(t−1) + c2·dW(t−2). Rows are days with real prices (weekends included, world flat there).
+ * Next-session forecast: the world move of that session is unknown, so only the lagged terms count.
+ * shortcut: today's live SJC row is dropped because the world price is only refreshed by the data job; if the job ever
+ * stores an intraday world price for today, keep the row.
+ * Out-of-sample check refits on the days before each day from day 120 on and compares with "SJC unchanged".
+ * Checked offline 22/12/2026 (370 days): same-day 0.39, next day +0.31, day 2 −0.13; premium level and up/down direction
+ * did not change pass-through; forecasts 3+ sessions ahead did not beat "unchanged", so only one session is shown.
+ */
+function goldLag(s) {
+  // Today's row from the live PNJ price keeps yesterday's world price: leave it out, show it next to the forecast instead
+  const live = typeof livePNJ !== "undefined" && livePNJ && s.at(-1)?.d === today() ? s.at(-1) : null;
+  if (live) s = s.slice(0, -1);
+  const n = s.length;
+  if (n < 150) return null;
+  const lb = s.map((x) => Math.log(x.buy)), lw = s.map((x) => Math.log(x.w));
+  const dB = (t) => lb[t] - lb[t - 1], dW = (t) => lw[t] - lw[t - 1];
+  const fit = (to) => { const X = [], y = []; for (let t = 3; t < to; t++) { X.push([1, dW(t), dW(t - 1), dW(t - 2)]); y.push(dB(t)); } return ols(X, y); };
+  const next = (c, t) => c[0] + c[2] * dW(t - 1) + c[3] * dW(t - 2); // predicts dB(t) without dW(t)
+  const c = fit(n);
+  if (!c) return null;
+  let em = 0, en = 0, m = 0, hit = 0, big = 0;
+  for (let t = 120; t < n; t++) {
+    const ct = fit(t);
+    if (!ct) continue;
+    const f = next(ct, t), a = dB(t);
+    em += (a - f) ** 2; en += a ** 2; m++;
+    if (Math.abs(a) > 0.003) { big++; if (Math.sign(f) === Math.sign(a)) hit++; }
+  }
+  const errs = [];
+  for (let t = 3; t < n; t++) errs.push(dB(t) - next(c, t));
+  const f = next(c, n), sd = stdev(errs), buy = s[n - 1].buy;
+  const k = Math.min(5, n - 4), w5 = lw[n - 1] - lw[n - 1 - k], b5 = lb[n - 1] - lb[n - 1 - k];
+  let e5 = 0;
+  for (let t = n - k; t < n; t++) e5 += c[0] + c[1] * dW(t) + c[2] * dW(t - 1) + c[3] * dW(t - 2);
+  return {
+    c, n, m, rmse: Math.sqrt(em / m), rmseNaive: Math.sqrt(en / m), hit: big ? hit / big : null, big,
+    f, sd, buy, fBuy: buy * Math.exp(f), lo: buy * Math.exp(f - 1.2816 * sd), hi: buy * Math.exp(f + 1.2816 * sd),
+    k, from: s[n - 1 - k].d, w5, b5, e5, s, last: s[n - 1].d, live,
+  };
+}
+
+function renderGoldLag(g) {
+  const z = goldLag(g.s), box = $("#gvLag");
+  if (!z) { box.innerHTML = '<p class="muted">Chưa đủ lịch sử giá thật (cần 150 ngày).</p>'; return null; }
+  const pp = (x, d = 1) => `${x >= 0 ? "+" : "−"}${nf(Math.abs(x * 100), d)}%`, tr = (x) => `${x >= 0 ? "+" : "−"}${nf(Math.abs(x), 1)} tr`;
+  const [, c0, c1, c2] = z.c, p1 = c0 + c1, p2 = p1 + c2;
+  const good = z.rmse < z.rmseNaive;
+  // Last k days: did SJC follow as usual? Gap between actual and the usual response, in tr/lượng
+  const gap = (Math.exp(z.b5) - Math.exp(z.e5)) * z.buy / Math.exp(z.b5);
+  const usual = Math.abs(gap) < Math.max(0.5, 0.004 * z.buy);
+  const recent = `${z.k} ngày từ ${fmtDate(z.from)}: thế giới quy đổi ${pp(z.w5)}, SJC mua vào ${pp(z.b5)}; theo nhịp thường lệ SJC đáng lẽ ${pp(z.e5)}. ` +
+    (usual ? "SJC đang đi đúng nhịp thường lệ: phần chênh với thế giới là phần premium luôn hấp thụ, không phải do chưa kịp điều chỉnh."
+      : gap > 0 ? `SJC đang cao hơn nhịp thường lệ khoảng ${nf(gap, 1)} tr/lượng: giá trong nước chưa giảm theo kịp, hoặc cầu trong nước đang giữ giá.`
+        : `SJC đang thấp hơn nhịp thường lệ khoảng ${nf(-gap, 1)} tr/lượng: giá trong nước chưa tăng theo kịp, hoặc cầu trong nước yếu.`) + (usual ? "" : " Phần lệch kiểu này khép lại chậm và không đều (kiểm tra 12/2026), nên dự báo dưới đây không cộng nó vào.");
+  box.innerHTML = `<ul class="pts">
+      <li><b>Nhịp theo thế giới:</b> khi thế giới quy đổi đổi 1%, SJC mua vào đổi trung bình ${nf(c0, 2)}% trong cùng ngày, cộng dồn ${nf(p1, 2)}% sau 1 phiên, sau 2 phiên còn ${nf(p2, 2)}% (phiên thứ hai thường trả lại một phần). Phần còn lại (khoảng ${nf(Math.max(0, 1 - p2) * 100, 0)}%) đi vào premium và chỉ co lại chậm, không đều, theo cung cầu và chính sách. Ước lượng trên ${z.n} ngày có giá thật.</li>
+      <li><b>Gần đây:</b> ${recent}</li>
+      <li><b>Phiên sau ${fmtDate(z.last)}</b> (chưa biết thế giới phiên đó, chỉ tính phần thế giới đã đi mà SJC chưa theo): ${good
+        ? `SJC mua vào khoảng <b>${nf(z.fBuy, 1)} tr</b> (${Math.abs(z.fBuy - z.buy) < 0.05 ? "gần như không đổi" : tr(z.fBuy - z.buy)} so với ${nf(z.buy, 1)} tr), 8/10 khả năng trong ${nf(z.lo, 1)}–${nf(z.hi, 1)} tr.`
+        : "mô hình hiện không tốt hơn đoán \"giữ giá\" nên không đưa ra dự báo."}${z.live ? ` Giá trực tiếp hôm nay: ${nf(z.live.buy, 1)} tr (chưa có giá thế giới hôm nay nên chưa đưa vào phân tích).` : ""}</li>
+    </ul>
+    <p class="muted small">Kiểm tra ngoài mẫu ${z.m} phiên (ước lượng lại mỗi ngày chỉ với dữ liệu trước đó): sai số ${nf(z.rmse * 100, 2)}% so với ${nf(z.rmseNaive * 100, 2)}% nếu đoán SJC giữ giá${z.hit != null ? `, đúng chiều ${nf(z.hit * 100, 0)}% trong ${z.big} phiên SJC đổi trên 0,3%` : ""}. Dự báo từ 3 phiên trở đi không tốt hơn đoán giữ giá nên không hiển thị. Premium cao hay thấp không làm SJC bám thế giới nhanh hơn, chiều tăng và chiều giảm như nhau (kiểm tra 12/2026).</p>`;
+
+  const s = z.s.slice(-60), lab = s.map((x) => x.d).concat(good ? ["next"] : []), ink = css("--muted"), grid = css("--line");
+  const sjc = s.map((x) => x.buy), wld = s.map((x) => +x.w.toFixed(2));
+  const fc = good ? s.map((x, i) => (i === s.length - 1 ? x.buy : null)).concat([+z.fBuy.toFixed(2)]) : [];
+  if (charts.gvLag) charts.gvLag.destroy();
+  charts.gvLag = new Chart($("#chartGvLag"), {
+    type: "line",
+    options: {
+      maintainAspectRatio: false, animation: false, interaction: { mode: "index", intersect: false },
+      scales: { x: { ticks: { color: ink, maxTicksLimit: 6, maxRotation: 0, callback: (v, i) => (lab[i] === "next" ? "phiên tới" : `${lab[i].slice(8, 10)}/${lab[i].slice(5, 7)}`) }, grid: { display: false } },
+        y: { ticks: { color: ink, callback: (v) => v + " tr" }, grid: { color: grid } } },
+      plugins: { legend: { labels: { color: ink, boxWidth: 12 } },
+        tooltip: { callbacks: { title: (it) => (lab[it[0].dataIndex] === "next" ? "Phiên tới (dự báo)" : fmtDate(lab[it[0].dataIndex])),
+          footer: (it) => { const i = it[0].dataIndex; return i < s.length ? `SJC mua vào cao hơn thế giới ${nf(sjc[i] - wld[i], 1)} tr` : ""; } } } },
+    },
+    data: { labels: lab, datasets: [
+      { label: "SJC mua vào", data: sjc, borderColor: css("--gold"), backgroundColor: css("--gold") + "22", fill: "+1", pointRadius: 0, borderWidth: 1.8 },
+      { label: "Thế giới quy đổi", data: wld, borderColor: css("--ink"), backgroundColor: css("--ink"), pointRadius: 0, borderWidth: 1.5 },
+      ...(good ? [{ label: "Dự báo phiên tới", data: fc, borderColor: css("--gold"), backgroundColor: css("--gold"), borderDash: [4, 3], pointRadius: (ctx) => (ctx.dataIndex === s.length ? 3 : 0), borderWidth: 1.5, spanGaps: true }] : []),
+    ] },
+  });
+  return z;
+}
+
 function renderGoldVN() {
   if (!$("#goldVN")) return;
   const p = typeof planCfg === "function" ? planCfg() : { premTarget: 3, horizon: 5 };
-  const key = JSON.stringify([P?.updated, M?.updated, VNM?.asOf, OUTLOOK?.asOf, p.premTarget, p.horizon, p.rGold]);
+  const key = JSON.stringify([P?.updated, M?.updated, VNM?.asOf, OUTLOOK?.asOf, OUTLOOK?.gold?.asOf, p.premTarget, p.horizon, p.rGold]);
   if (key === goldVNKey) return;
   goldVNKey = key;
   const g = goldStats();
@@ -446,6 +548,8 @@ function renderGoldVN() {
     ln("Nhẫn 99,99%", gs.map((x) => (x.spR == null ? null : +x.spR.toFixed(2))), css("--equity")),
   ] } });
 
+  renderGoldLag(g);
+
   // Read supply/demand and stability (simple rules, reasons stated)
   const trend = g.dPrem30 == null ? "" : g.dPrem30 > 0.02 ? "đang nới rộng" : g.dPrem30 < -0.02 ? "đang co lại" : "đi ngang";
   const sd = level === "cao"
@@ -478,8 +582,9 @@ function renderGoldVN() {
   const og = OUTLOOK?.gold;
   $("#gvPolicy").hidden = !og;
   if (og) {
-    $("#gvPolicyT").textContent = og.title;
-    $("#gvPolicyB").innerHTML = `${pointList(og.points)}<p class="muted small">Claude tổng hợp, người dùng duyệt (${fmtDate(OUTLOOK.asOf)}).</p>`;
+    const at = og.asOf || OUTLOOK.asOf; // gold section is updated monthly, separately from the quarterly outlook
+    $("#gvPolicyT").textContent = `${og.title.replace(/\s*\(đến [^)]*\)$/, "")} (đến ${fmtDate(at)})`;
+    $("#gvPolicyB").innerHTML = `${pointList(og.points)}<p class="muted small">Claude tổng hợp, người dùng duyệt (${fmtDate(at)}). Cập nhật hằng tháng.</p>`;
   }
   const b = renderGoldBottom(g);
   $("#gvSum").innerHTML = `Premium ${pp(L.prem)} · ${b ? b.status[0] : "—"} · điểm ${score >= 0 ? "+" : "−"}${Math.abs(score)}`;

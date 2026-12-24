@@ -132,8 +132,7 @@ const GH = (() => {
       MINE,
       "",
     ].join("\n");
-    const lang = Object.keys(langs || {})[0] || info.language;
-    return { title: info.full_name, body, tags: ["github", ...(lang ? [lang] : [])], verdict: rv.verdict };
+    return { title: info.full_name, body, tags: ["github"], verdict: rv.verdict };
   }
 
   return { MINE, parse, fetchRepo, build, readmeParts, review };

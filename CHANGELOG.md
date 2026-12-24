@@ -2,6 +2,10 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.25.1 – 24/12/2026
+- Notes › + GitHub: ghi chú chỉ gắn tag `github`, bỏ tag ngôn ngữ (Rust, C#…). Ngôn ngữ vẫn có trong bảng Info và tìm được bằng ô tìm kiếm.
+- Notes › + PACS: dòng hướng dẫn trong ghi chú đổi thành bấm "Check data" trong VasDesk.
+
 ## 3.25.0 – 22/12/2026
 - Finance › Thị trường › Vàng Việt Nam: khối mới **Độ trễ so với thế giới và dự báo phiên tới**. Biểu đồ SJC mua vào và thế giới quy đổi trong 60 ngày, vùng tô là phần chênh. Mô hình trễ phân phối trên biến động ngày (`goldLag()`, ước lượng lại trên trình duyệt) cho thấy SJC theo khoảng 0,39 phần biến động thế giới trong cùng ngày, 0,73 sau 1 phiên và 0,61 sau 2 phiên; phần còn lại đi vào premium. Khối này so 5 ngày gần nhất với nhịp thường lệ để thấy SJC đang "chưa kịp theo" hay đã theo đúng nhịp, và dự báo giá mua vào của phiên kế tiếp kèm khoảng 8/10. Dự báo chỉ hiện khi kiểm tra ngoài mẫu (ước lượng lại mỗi ngày) tốt hơn cách đoán "giữ giá"; không dự báo từ 3 phiên trở đi vì kiểm tra cho thấy không tốt hơn. Giá SJC trực tiếp hôm nay (chưa có giá thế giới cùng ngày) được để riêng, dùng để đối chiếu.
 - Hộp "Bức tranh mới" (nút ↻) thêm dòng SJC phiên tới.

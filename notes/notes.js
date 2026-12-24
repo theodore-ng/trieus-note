@@ -375,7 +375,7 @@
     if (have) { alert(`This link is already in a note ("${have.title}").`); location.hash = id; return; }
     const t = now();
     const n = norm({ id, created_at: t, updated_at: t, title: `PACS study · queued ${fmt(t)}`, tags: ["pacs", "pacs-queued"],
-      body: [`**Link:** ${url}`, "", "_Waiting for the PC: run `vrpacs_notes.py` there to download the CTA and non-contrast series to C:\\DICOM data. The link is removed from this note after the download._", "", GH.MINE, ""].join("\n") });
+      body: [`**Link:** ${url}`, "", "_Waiting for the PC: press Check data in VasDesk there to download the CTA and non-contrast series to C:\\DICOM data. The link is removed from this note after the download._", "", GH.MINE, ""].join("\n") });
     notes.push(n);
     try { await store.put(n); state("PACS link queued ✓"); } catch (e) { notes.pop(); alert("Could not save: " + e.message); return; }
     ui.view = "all"; ui.mode = "view"; saveUi();

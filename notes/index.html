@@ -7,18 +7,18 @@
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#f4efe4">
 <meta name="color-scheme" content="light">
-<link rel="icon" href="../logo.svg?v=3.25.1" type="image/svg+xml">
-<link rel="icon" href="../favicon-32.png?v=3.25.1" type="image/png" sizes="32x32">
-<link rel="apple-touch-icon" href="../apple-touch-icon.png?v=3.25.1">
+<link rel="icon" href="../logo.svg?v=3.26.0" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png?v=3.26.0" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png?v=3.26.0">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" crossorigin="anonymous">
-<link rel="stylesheet" href="../style.css?v=3.25.1">
+<link rel="stylesheet" href="../style.css?v=3.26.0">
 </head>
 <body>
 <header>
   <div class="headin">
-    <h1><a class="home" href="../" aria-label="Back to Trieu's Note home" title="Trieu's Note"><img class="logo" src="../logo.svg?v=3.25.1" alt="Trieu's Note"></a>Notes</h1>
+    <h1><a class="home" href="../" aria-label="Back to Trieu's Note home" title="Trieu's Note"><img class="logo" src="../logo.svg?v=3.26.0" alt="Trieu's Note"></a>Notes</h1>
     <span id="saveState" class="muted small"></span>
   </div>
 </header>
@@ -33,7 +33,7 @@
       </div>
       <div class="nadd">
         <button type="button" class="ghost" id="btnGithub" title="Paste a GitHub repo link: creates a summary and review note">+ GitHub</button>
-        <button type="button" class="ghost" id="btnPacs" title="Paste a VR-PACS share link: queued for the PC to download (vrpacs_notes.py)">+ PACS</button>
+        <button type="button" class="ghost" id="btnPacs" title="Paste a VR-PACS share link or scan its QR code: queued for VasDesk on the PC to download">+ PACS</button>
       </div>
       <nav id="views" class="nviews" aria-label="Folders">
         <button type="button" data-v="all">Notes <span></span></button>
@@ -81,12 +81,27 @@
   </div>
 </main>
 
+<dialog id="pacsDlg" class="pacs" aria-labelledby="pacsHead">
+  <form id="pacsForm" autocomplete="off">
+    <p class="row"><b id="pacsHead">Add a PACS study</b><button type="button" class="ghost" id="pacsClose" aria-label="Close">✕</button></p>
+    <label>Share link<input name="link" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="…/viewershare/?params=…"></label>
+    <div class="nadd">
+      <button type="button" class="ghost" id="pacsScan">Scan QR code</button>
+      <label class="ghostfile" tabindex="-1">QR from a photo<input type="file" id="pacsPhoto" accept="image/*"></label>
+    </div>
+    <video id="pacsCam" playsinline muted hidden></video>
+    <p id="pacsSay" class="muted small" role="status"></p>
+    <button type="submit" id="pacsAdd">Add</button>
+  </form>
+</dialog>
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" crossorigin="anonymous"></script>
-<script src="../config.js?v=3.25.1"></script>
+<script src="../config.js?v=3.26.0"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js" crossorigin="anonymous"></script>
-<script src="../core.js?v=3.25.1"></script>
-<script src="github.js?v=3.25.1"></script>
-<script src="notes.js?v=3.25.1"></script>
+<script src="../core.js?v=3.26.0"></script>
+<script src="github.js?v=3.26.0"></script>
+<script src="qr.js?v=3.26.0"></script>
+<script src="notes.js?v=3.26.0"></script>
 </body>
 </html>

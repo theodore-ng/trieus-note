@@ -349,7 +349,7 @@
     b.disabled = false;
   };
 
-  // + PACS: paste a VR-PACS share link → a queued note. The PC downloads the study (vrpacs_notes.py in the private
+  // + PACS: paste a VR-PACS share link or scan its QR code → a queued note. The PC downloads the study (vrpacs_notes.py in the private
   // slicer-vascular-planner repo: the browser cannot reach the hospital's http server), then writes the summary
   // here, removes the link and turns the tag pacs-queued into pacs-done (pacs-error with the reason on failure).
   /** A share link as pasted: copied from the PACS without "http://" ("host:port/viewershare/…"), add it. */
@@ -364,22 +364,62 @@
       return j && j.sid && j.link ? { sid: String(j.sid), link: String(j.link) } : null;
     } catch { return null; }
   }
-  $("#btnPacs").onclick = async () => {
-    const pasted = (prompt("Paste a VR-PACS share link (…/viewershare/?params=…):") || "").trim();
-    if (!pasted) return;
+  /** Queue a share link as a note → "" when done, otherwise what is wrong with it. */
+  async function addPacs(pasted) {
     const url = pacsUrl(pasted);  // stored with http:// so the PC's vrpacs_notes.py finds it
     const p = pacsLink(url);
-    if (!p) { alert("That is not a VR-PACS share link (…/viewershare/?params=…)."); return; }
+    if (!p) return "That is not a VR-PACS share link (…/viewershare/?params=…).";
     const id = await stableId(`pacs|${p.sid}|${p.link}`);
     const have = byId(id);
-    if (have) { alert(`This link is already in a note ("${have.title}").`); location.hash = id; return; }
+    if (have) { alert(`This link is already in a note ("${have.title}").`); location.hash = id; return ""; }
     const t = now();
     const n = norm({ id, created_at: t, updated_at: t, title: `PACS study · queued ${fmt(t)}`, tags: ["pacs", "pacs-queued"],
-      body: [`**Link:** ${url}`, "", "_Waiting for the PC: press Check data in VasDesk there to download the CTA and non-contrast series to C:\\DICOM data. The link is removed from this note after the download._", "", GH.MINE, ""].join("\n") });
+      body: [`**Link:** ${url}`, "", "_Waiting for the PC: open Data in VasDesk there to download the CTA and non-contrast series to C:\\DICOM data. The link is removed from this note after the download._", "", GH.MINE, ""].join("\n") });
     notes.push(n);
-    try { await store.put(n); state("PACS link queued ✓"); } catch (e) { notes.pop(); alert("Could not save: " + e.message); return; }
+    try { await store.put(n); state("PACS link queued ✓"); } catch (e) { notes = notes.filter((x) => x !== n); return "Could not save: " + e.message; }
     ui.view = "all"; ui.mode = "view"; saveUi();
     location.hash = id;
+    return "";
+  }
+  // The box: paste the link, or read it from the QR code (camera or photo, qr.js). A scanned link is only filled in: Add saves it.
+  const box = $("#pacsDlg"), pf = $("#pacsForm"), cam = $("#pacsCam");
+  const say = (t, err) => { $("#pacsSay").textContent = t; $("#pacsSay").classList.toggle("warn", !!err); };
+  const camOff = () => { QR.stop(); cam.hidden = true; $("#pacsScan").textContent = "Scan QR code"; };
+  function scanned(text) {
+    pf.link.value = text;
+    if (pacsLink(text)) { say("QR code read. Tap Add to queue this study."); $("#pacsAdd").focus(); }
+    else say("This QR code is not a VR-PACS share link. Its content is shown in the box above.", true);
+  }
+  $("#btnPacs").onclick = () => { pf.reset(); say(""); box.showModal(); };
+  $("#pacsClose").onclick = () => box.close();
+  box.addEventListener("close", camOff);
+  pf.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!pf.link.value.trim()) { say("Paste a link or scan the QR code first.", true); return; }
+    camOff();
+    $("#pacsAdd").disabled = true;
+    const wrong = await addPacs(pf.link.value);
+    $("#pacsAdd").disabled = false;
+    if (wrong) say(wrong, true); else box.close();
+  });
+  $("#pacsScan").onclick = async () => {
+    if (!cam.hidden) { camOff(); say(""); return; }
+    cam.hidden = false; $("#pacsScan").textContent = "Stop camera"; say("Hold the QR code inside the picture.");
+    try {
+      const text = await QR.scan(cam);
+      if (text === null) return; // stopped by the user
+      camOff(); scanned(text);
+    } catch (e) { camOff(); say(e.message, true); }
+  };
+  $("#pacsPhoto").onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = ""; // the same photo can be chosen again
+    if (!file) return;
+    camOff(); say("Reading the photo…");
+    try {
+      const text = await QR.photo(file);
+      if (text) scanned(text); else say("No QR code found in this photo. Take it closer and straight on.", true);
+    } catch (err) { say(err.message, true); }
   };
 
   // Empty Trash (permanently delete every note in the trash)
@@ -399,7 +439,7 @@
   if (pend) await takeImport(pend);
 
   addEventListener("hashchange", () => (location.hash.startsWith("#import") ? takeImport(location.hash) : route()));
-  addEventListener("visibilitychange", () => document.hidden && flush());
+  addEventListener("visibilitychange", () => { if (document.hidden) { flush(); if (!cam.hidden) { camOff(); say("Camera stopped."); } } });
   addEventListener("beforeunload", (e) => { if (pending) { flush(); e.preventDefault(); } });
   route();
 })();

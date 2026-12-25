@@ -2,6 +2,11 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.26.0 – 25/12/2026
+- Notes › + PACS: mở hộp có ô dán link, nút **Scan QR code** (camera sau của điện thoại) và **QR from a photo**. Link đọc được điền vào ô, bấm Add mới tạo ghi chú. Mã QR không phải link VR-PACS thì hiện nội dung và báo lỗi.
+- Đọc mã ngay trên máy bằng `zxing-wasm` (MIT, khoảng 1 MB, chỉ tải khi quét lần đầu); không gửi hay lưu hình. Camera tắt khi đọc xong, đóng hộp hoặc chuyển sang app khác.
+- Dòng hướng dẫn trong ghi chú PACS đổi thành mở trang Data trong VasDesk.
+
 ## 3.25.1 – 24/12/2026
 - Notes › + GitHub: ghi chú chỉ gắn tag `github`, bỏ tag ngôn ngữ (Rust, C#…). Ngôn ngữ vẫn có trong bảng Info và tìm được bằng ô tìm kiếm.
 - Notes › + PACS: dòng hướng dẫn trong ghi chú đổi thành bấm "Check data" trong VasDesk.

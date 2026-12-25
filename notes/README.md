@@ -15,6 +15,7 @@ Mục `notes/` của [Trieu's Note](../README.md): ghi chép cá nhân. Giao di�
 - **Tìm kiếm** không phân biệt dấu (tiêu đề, nội dung, tag).
 - **Paste**: tạo ghi chú từ chữ vừa sao chép (vd chọn chữ trong app Notes trên iPhone › Copy). Dòng đầu thành tiêu đề, tag `iPhone`; dán lại cùng nội dung không tạo bản trùng.
 - **+ GitHub**: dán link repo → ghi chú tóm tắt và review (bên dưới).
+- **+ PACS**: dán link chia sẻ VR-PACS, quét mã QR bằng camera hoặc chọn ảnh chụp mã → ghi chú `pacs-queued` để VasDesk trên PC tải về. Mã được đọc ngay trên máy (`qr.js`).
 - **Export backup**: tải toàn bộ ghi chú dạng JSON.
 - Tự lưu khi gõ; ghi chú mới để trống tự bỏ khi chuyển sang ghi chú khác. Ghi chú đang mở nằm trong địa chỉ (`#<id>`), nút Back của điện thoại quay về danh sách.
 
@@ -37,6 +38,7 @@ Bấm **+ GitHub**, dán link repo (`github.com/owner/repo`, kèm đường dẫ
 ```
 index.html   Giao diện (marked + DOMPurify từ cdnjs)
 notes.js     Danh sách, thư mục, tag, trình soạn, Markdown/checklist, Paste, Empty Trash, lưu trữ
+qr.js        Đọc mã QR từ camera hoặc ảnh (zxing-wasm từ jsDelivr)
 github.js    Đọc link, gọi GitHub API, soạn ghi chú Info/Summary/Review
 ```
 

@@ -405,6 +405,17 @@ table.hepband tr.hi td { background: color-mix(in srgb, var(--down) 9%, var(--ca
 @media (max-width: 520px) { .hepgrid { grid-template-columns: 1fr; } }
 .nadd { display: flex; gap: 6px; }
 .nadd button { flex: 1; padding: 6px 10px; font-size: 13px; font-weight: 600; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.pacs { width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--ink); box-shadow: 0 12px 40px #0003; }
+.pacs::backdrop { background: #0004; }
+.pacs form { display: grid; gap: 12px; }
+.pacs p { margin: 0; }
+.pacs .row { justify-content: space-between; }
+.pacs input[name=link] { font-size: 16px; margin-top: 4px; } /* 16px: iPhone does not zoom in on the field */
+.pacs .nadd button, .ghostfile { flex: 1; padding: 10px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: 2px; color: var(--accent); font-size: 14px; font-weight: 600; text-align: center; cursor: pointer; }
+.ghostfile input { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; }
+.ghostfile:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pacs video { width: 100%; max-height: 50dvh; object-fit: contain; background: var(--ink); border-radius: 2px; }
+.pacs button[type=submit] { padding: 12px; }
 #trashNote[hidden], .nadd button[hidden] { display: none; }
 #trashNote .danger { margin-left: auto; padding: 3px 8px; font-size: 12.5px; }
 

@@ -4,7 +4,7 @@
    - Everything else is not touched: market data (data/*.json, the Finance app keeps its own copy), Supabase, Groq,
      Google, PNJ… always go to the network.
    The cache name follows the release (the v= below is bumped with every release), older caches are deleted. */
-const VERSION = "v=3.26.1";
+const VERSION = "v=3.26.2";
 const CACHE = "tn-" + VERSION;
 const CDN = /^(cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|fonts\.googleapis\.com|fonts\.gstatic\.com)$/;
 
@@ -19,7 +19,8 @@ async function put(req, res) {
   return res;
 }
 async function networkFirst(req) {
-  try { return await put(req, await fetch(req)); }
+  // GitHub Pages lets the browser keep a page for 10 minutes: ask the server, else a new release shows up late
+  try { return await put(req, await fetch(req, { cache: "no-cache" })); }
   catch (e) { return (await caches.match(req, { ignoreSearch: req.mode === "navigate" })) || Promise.reject(e); }
 }
 async function cacheFirst(req) {

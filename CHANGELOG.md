@@ -2,6 +2,10 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.26.2 – 25/12/2026
+- Notes › + PACS: mã QR hoặc chữ thuộc dạng nào cũng thêm được ngay khi bấm Add, không báo sai định dạng và không hỏi lại. Dạng khác link VR-PACS vẫn mang tag `pacs-other`.
+- Mở app khi có mạng luôn lấy trang mới nhất (trước đây có thể chậm tới 10 phút sau khi phát hành vì bộ nhớ đệm của trình duyệt).
+
 ## 3.26.1 – 25/12/2026
 - Notes › + PACS: mã QR hoặc chữ không phải link VR-PACS vẫn thêm được vào ghi chú (tag `pacs`, `pacs-other`, giữ nguyên nội dung) để xử lý sau. VasDesk không tải các ghi chú này.
 

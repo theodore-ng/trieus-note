@@ -374,7 +374,7 @@
     if (have) { alert(`This ${p ? "link" : "code"} is already in a note ("${have.title}").`); location.hash = id; return ""; }
     const t = now();
     const n = norm(!p ? { id, created_at: t, updated_at: t, title: `PACS code · to sort out ${fmt(t)}`, tags: ["pacs", "pacs-other"],
-      body: ["_Not a VR-PACS share link: VasDesk does not download it._", "", "~~~", text.replace(/~~~/g, "~ ~ ~"), "~~~", "", GH.MINE, ""].join("\n") }
+      body: ["_Saved as it is, to be sorted out later: not a VR-PACS share link, so VasDesk does not download it._", "", "~~~", text.replace(/~~~/g, "~ ~ ~"), "~~~", "", GH.MINE, ""].join("\n") }
       : { id, created_at: t, updated_at: t, title: `PACS study · queued ${fmt(t)}`, tags: ["pacs", "pacs-queued"],
       body: [`**Link:** ${url}`, "", "_Waiting for the PC: open Data in VasDesk there to download the CTA and non-contrast series to C:\\DICOM data. The link is removed from this note after the download._", "", GH.MINE, ""].join("\n") });
     notes.push(n);
@@ -387,13 +387,12 @@
   const box = $("#pacsDlg"), pf = $("#pacsForm"), cam = $("#pacsCam");
   const say = (t, err) => { $("#pacsSay").textContent = t; $("#pacsSay").classList.toggle("warn", !!err); };
   const camOff = () => { QR.stop(); cam.hidden = true; $("#pacsScan").textContent = "Scan QR code"; };
-  let warned = "";  // text already said not to be a share link: Add then keeps it as it is
   function scanned(text) {
     pf.link.value = text;
-    if (pacsLink(text)) { say("QR code read. Tap Add to queue this study."); $("#pacsAdd").focus(); }
-    else { warned = text; say("Not a VR-PACS share link. Tap Add to keep it in a note and sort it out later.", true); }
+    say(pacsLink(text) ? "QR code read. Tap Add to queue this study." : "QR code read. Tap Add to save it in a note.");
+    $("#pacsAdd").focus();
   }
-  $("#btnPacs").onclick = () => { pf.reset(); warned = ""; say(""); box.showModal(); };
+  $("#btnPacs").onclick = () => { pf.reset(); say(""); box.showModal(); };
   $("#pacsClose").onclick = () => box.close();
   box.addEventListener("close", camOff);
   pf.addEventListener("submit", async (e) => {
@@ -401,7 +400,6 @@
     const text = pf.link.value.trim();
     if (!text) { say("Paste a link or scan the QR code first.", true); return; }
     camOff();
-    if (!pacsLink(text) && warned !== text) { warned = text; say("Not a VR-PACS share link. Tap Add again to keep it in a note and sort it out later.", true); return; }
     $("#pacsAdd").disabled = true;
     const wrong = await addPacs(text);
     $("#pacsAdd").disabled = false;

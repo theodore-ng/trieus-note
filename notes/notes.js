@@ -364,19 +364,21 @@
       return j && j.sid && j.link ? { sid: String(j.sid), link: String(j.link) } : null;
     } catch { return null; }
   }
-  /** Queue a share link as a note → "" when done, otherwise what is wrong with it. */
+  /** Save a share link as a queued note; anything else (another kind of code) as a note tagged pacs-other, which the PC
+      leaves alone, to be sorted out later → "" when done, otherwise what went wrong. */
   async function addPacs(pasted) {
     const url = pacsUrl(pasted);  // stored with http:// so the PC's vrpacs_notes.py finds it
-    const p = pacsLink(url);
-    if (!p) return "That is not a VR-PACS share link (…/viewershare/?params=…).";
-    const id = await stableId(`pacs|${p.sid}|${p.link}`);
+    const p = pacsLink(url), text = pasted.trim();
+    const id = await stableId(p ? `pacs|${p.sid}|${p.link}` : `pacs-other|${text}`);
     const have = byId(id);
-    if (have) { alert(`This link is already in a note ("${have.title}").`); location.hash = id; return ""; }
+    if (have) { alert(`This ${p ? "link" : "code"} is already in a note ("${have.title}").`); location.hash = id; return ""; }
     const t = now();
-    const n = norm({ id, created_at: t, updated_at: t, title: `PACS study · queued ${fmt(t)}`, tags: ["pacs", "pacs-queued"],
+    const n = norm(!p ? { id, created_at: t, updated_at: t, title: `PACS code · to sort out ${fmt(t)}`, tags: ["pacs", "pacs-other"],
+      body: ["_Not a VR-PACS share link: VasDesk does not download it._", "", "~~~", text.replace(/~~~/g, "~ ~ ~"), "~~~", "", GH.MINE, ""].join("\n") }
+      : { id, created_at: t, updated_at: t, title: `PACS study · queued ${fmt(t)}`, tags: ["pacs", "pacs-queued"],
       body: [`**Link:** ${url}`, "", "_Waiting for the PC: open Data in VasDesk there to download the CTA and non-contrast series to C:\\DICOM data. The link is removed from this note after the download._", "", GH.MINE, ""].join("\n") });
     notes.push(n);
-    try { await store.put(n); state("PACS link queued ✓"); } catch (e) { notes = notes.filter((x) => x !== n); return "Could not save: " + e.message; }
+    try { await store.put(n); state(p ? "PACS link queued ✓" : "Code saved for later ✓"); } catch (e) { notes = notes.filter((x) => x !== n); return "Could not save: " + e.message; }
     ui.view = "all"; ui.mode = "view"; saveUi();
     location.hash = id;
     return "";
@@ -385,20 +387,23 @@
   const box = $("#pacsDlg"), pf = $("#pacsForm"), cam = $("#pacsCam");
   const say = (t, err) => { $("#pacsSay").textContent = t; $("#pacsSay").classList.toggle("warn", !!err); };
   const camOff = () => { QR.stop(); cam.hidden = true; $("#pacsScan").textContent = "Scan QR code"; };
+  let warned = "";  // text already said not to be a share link: Add then keeps it as it is
   function scanned(text) {
     pf.link.value = text;
     if (pacsLink(text)) { say("QR code read. Tap Add to queue this study."); $("#pacsAdd").focus(); }
-    else say("This QR code is not a VR-PACS share link. Its content is shown in the box above.", true);
+    else { warned = text; say("Not a VR-PACS share link. Tap Add to keep it in a note and sort it out later.", true); }
   }
-  $("#btnPacs").onclick = () => { pf.reset(); say(""); box.showModal(); };
+  $("#btnPacs").onclick = () => { pf.reset(); warned = ""; say(""); box.showModal(); };
   $("#pacsClose").onclick = () => box.close();
   box.addEventListener("close", camOff);
   pf.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!pf.link.value.trim()) { say("Paste a link or scan the QR code first.", true); return; }
+    const text = pf.link.value.trim();
+    if (!text) { say("Paste a link or scan the QR code first.", true); return; }
     camOff();
+    if (!pacsLink(text) && warned !== text) { warned = text; say("Not a VR-PACS share link. Tap Add again to keep it in a note and sort it out later.", true); return; }
     $("#pacsAdd").disabled = true;
-    const wrong = await addPacs(pf.link.value);
+    const wrong = await addPacs(text);
     $("#pacsAdd").disabled = false;
     if (wrong) say(wrong, true); else box.close();
   });

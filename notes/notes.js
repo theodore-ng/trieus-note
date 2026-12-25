@@ -25,7 +25,11 @@
   const blank = (n) => !n.title.trim() && !n.body.trim() && !n.tags.length;
   const byId = (id) => notes.find((n) => n.id === id);
   const viewOf = (n) => (n.deleted_at ? "trash" : n.archived ? "archive" : "all");
-  const daysLeft = (n) => Math.max(0, Math.ceil(TRASH_DAYS - (Date.now() - new Date(n.deleted_at)) / 864e5));
+  /** Notes that delete themselves: those in Trash, and archived PACS notes whose link VasDesk has taken (no longer waiting). Other
+      archived notes are kept. */
+  const PACS_WAIT = ["pacs-queued", "pacs-error"];
+  const temporary = (n) => !!n.deleted_at || (n.archived && n.tags.includes("pacs") && !n.tags.some((t) => PACS_WAIT.includes(t)));
+  const daysLeft = (n) => Math.max(0, Math.ceil(TRASH_DAYS - (Date.now() - new Date(n.deleted_at || n.updated_at)) / 864e5));
   const state = (t, err) => ($("#saveState").innerHTML = err ? `<span class="warn">${esc(t)}</span>` : esc(t));
 
   const store = sb ? {
@@ -96,6 +100,7 @@
       b.querySelector("span").textContent = counts[b.dataset.v] || "";
     });
     $("#trashNote").hidden = ui.view !== "trash";
+    $("#archiveNote").hidden = ui.view !== "archive" || !notes.some((n) => viewOf(n) === "archive" && temporary(n));
     $("#btnEmptyTrash").hidden = !counts.trash;
 
     const tagCount = new Map();
@@ -120,7 +125,7 @@
         <b>${n.pinned && !n.deleted_at ? '<svg class="pin" style="width:1em;height:1em;vertical-align:-0.15em;margin-right:4px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5M9 10.8V4h6v6.8l2.6 3.5c.4.6 0 1.4-.7 1.4H7.1c-.7 0-1.1-.8-.7-1.4z"/></svg>' : ""}${esc(n.title.trim() || "(Untitled)")}</b>
         <span class="muted small">${esc(snip)}</span>
         ${n.tags.length ? `<span class="ltags">${n.tags.map((t) => `<i>#${esc(t)}</i>`).join("")}</span>` : ""}
-        <span class="muted small">${n.deleted_at ? `Deleted ${fmt(n.deleted_at)} · ${daysLeft(n)} days left` : fmt(n.updated_at)}</span></a></li>`;
+        <span class="muted small">${n.deleted_at ? `Deleted ${fmt(n.deleted_at)} · ${daysLeft(n)} days left` : fmt(n.updated_at) + (temporary(n) ? ` · ${daysLeft(n)} days left` : "")}</span></a></li>`;
     }).join("") || `<li class="muted small">${q || ui.tag ? "No matching notes." : empty}</li>`;
     $("#count").textContent = `${shown.length} note${shown.length === 1 ? "" : "s"}`;
   }
@@ -129,7 +134,7 @@
   function renderMeta() {
     if (!cur) return;
     $("#meta").textContent = `Created ${fmt(cur.created_at)} · Edited ${fmt(cur.updated_at)}`
-      + (cur.deleted_at ? ` · In Trash, deleted permanently in ${daysLeft(cur)} days` : cur.archived ? " · Archived" : "");
+      + (cur.deleted_at ? ` · In Trash, deleted permanently in ${daysLeft(cur)} days` : cur.archived ? " · Archived" + (temporary(cur) ? `, deleted permanently in ${daysLeft(cur)} days` : "") : "");
   }
   function renderTags() {
     $("#noteTags").innerHTML = cur.tags.map((t, i) => `<span class="tag">#${esc(t)}${cur.deleted_at ? "" : `<button type="button" data-rm="${i}" aria-label="Remove tag ${esc(t)}">×</button>`}</span>`).join("");
@@ -201,8 +206,8 @@
       + (sb ? " — run the notes section of supabase/schema.sql in Supabase (creates the table or adds new columns)." : "");
     return; // never overwrite data after a failed read
   }
-  // Empty expired trash
-  const expired = notes.filter((n) => n.deleted_at && daysLeft(n) === 0);
+  // Delete what has been in Trash, or archived as a PACS note, for TRASH_DAYS
+  const expired = notes.filter((n) => temporary(n) && daysLeft(n) === 0);
   if (expired.length) {
     notes = notes.filter((n) => !expired.includes(n));
     for (const n of expired) { try { await store.del(n.id); } catch { /* retry next time */ } }
@@ -350,8 +355,8 @@
   };
 
   // + PACS: paste a VR-PACS share link or scan its QR code → a queued note. The PC downloads the study (vrpacs_notes.py in the private
-  // slicer-vascular-planner repo: the browser cannot reach the hospital's http server), then writes the summary
-  // here, removes the link and turns the tag pacs-queued into pacs-done (pacs-error with the reason on failure).
+  // slicer-vascular-planner repo: the browser cannot reach the hospital's http server): VasDesk keeps the link, takes the tag
+  // pacs-queued off and archives the note, which is deleted here after TRASH_DAYS.
   /** A share link as pasted: copied from the PACS without "http://" ("host:port/viewershare/…"), add it. */
   const pacsUrl = (url) => { const s = String(url || "").trim(); return /^https?:\/\//i.test(s) ? s : "http://" + s; };
   /** …/viewershare/?params=<base64 JSON {sid, link}> → {sid, link}; null if it is not a share link. */
@@ -371,14 +376,18 @@
     const p = pacsLink(url), text = pasted.trim();
     const id = await stableId(p ? `pacs|${p.sid}|${p.link}` : `pacs-other|${text}`);
     const have = byId(id);
-    if (have) { alert(`This ${p ? "link" : "code"} is already in a note ("${have.title}").`); location.hash = id; return ""; }
+    if (have && !(p && have.archived && !have.deleted_at)) { alert(`This ${p ? "link" : "code"} is already in a note ("${have.title}").`); location.hash = id; return ""; }
     const t = now();
     const n = norm(!p ? { id, created_at: t, updated_at: t, title: `PACS code · to sort out ${fmt(t)}`, tags: ["pacs", "pacs-other"],
       body: ["_Saved as it is, to be sorted out later: not a VR-PACS share link, so VasDesk does not download it._", "", "~~~", text.replace(/~~~/g, "~ ~ ~"), "~~~", "", GH.MINE, ""].join("\n") }
       : { id, created_at: t, updated_at: t, title: `PACS study · queued ${fmt(t)}`, tags: ["pacs", "pacs-queued"],
-      body: [`**Link:** ${url}`, "", "_Waiting for the PC: open Data in VasDesk there to download the CTA and non-contrast series to C:\\DICOM data. The link is removed from this note after the download._", "", GH.MINE, ""].join("\n") });
+      body: [`**Link:** ${url}`, "", "_Waiting for the PC: open Data in VasDesk there. It keeps the link and archives this note, which is deleted 30 days later._", "", GH.MINE, ""].join("\n") });
+    if (have) { // scanned again after VasDesk took it: wait for the PC once more, "My notes" kept
+      Object.assign(n, { created_at: have.created_at, body: n.body + (have.body.split(GH.MINE)[1] || "").trimStart() });
+      notes = notes.filter((x) => x !== have);
+    }
     notes.push(n);
-    try { await store.put(n); state(p ? "PACS link queued ✓" : "Code saved for later ✓"); } catch (e) { notes = notes.filter((x) => x !== n); return "Could not save: " + e.message; }
+    try { await store.put(n); state(p ? "PACS link queued ✓" : "Code saved for later ✓"); } catch (e) { notes = notes.filter((x) => x !== n); if (have) notes.push(have); return "Could not save: " + e.message; }
     ui.view = "all"; ui.mode = "view"; saveUi();
     location.hash = id;
     return "";

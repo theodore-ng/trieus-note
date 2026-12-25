@@ -2,6 +2,10 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.27.0 – 25/12/2026
+- Notes › PACS: ghi chú chỉ là chỗ trung chuyển. VasDesk lấy link về máy rồi chuyển ghi chú vào Archive; ghi chú PACS trong Archive tự xóa hẳn sau 30 ngày, danh sách hiện số ngày còn lại. Ghi chú khác trong Archive không bị xóa; ghi chú PACS còn chờ (`pacs-queued`, `pacs-error`) cũng không.
+- Notes › + PACS: quét lại một link đã lưu trữ thì ghi chú chờ VasDesk lại từ đầu, giữ phần My notes.
+
 ## 3.26.2 – 25/12/2026
 - Notes › + PACS: mã QR hoặc chữ thuộc dạng nào cũng thêm được ngay khi bấm Add, không báo sai định dạng và không hỏi lại. Dạng khác link VR-PACS vẫn mang tag `pacs-other`.
 - Mở app khi có mạng luôn lấy trang mới nhất (trước đây có thể chậm tới 10 phút sau khi phát hành vì bộ nhớ đệm của trình duyệt).

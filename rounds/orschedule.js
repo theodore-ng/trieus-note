@@ -1,8 +1,9 @@
 "use strict";
-/* OR Schedule → Google Calendar, in the browser (port of the separate Python repo operation-schedule).
+/* OR Schedule → iPhone Calendar, in the browser (port of the separate Python repo operation-schedule).
    Gmail ("lịch mổ" email with an .xlsx, not yet labelled schedule-processed, within the last N days) → read the Excel in memory
-   → keep rows whose KHOA contains "Pt tim" → ONE all-day event per operating day in Google Calendar (no patient names) → label the email.
-   The spreadsheet is never stored; only the event title + description (case count, OR, order, English procedure name) leave the browser. */
+   → keep rows whose KHOA contains "Pt tim" → ONE all-day event per operating day (no patient names) → label the email.
+   3.28.0: events go into an .ics file the user opens on the iPhone ("Add All"), no longer into Google Calendar (user, 28/12/2026).
+   The spreadsheet is never stored; the event title + description (case count, OR, order, English procedure name) stay in the .ics. */
 const ORS = (() => {
   const DEPARTMENT = "pt tim";
   // 3.14.3: .xls too (SheetJS reads both). 3.22.2: or the file name "CHƯƠNG TRÌNH …" — the OR sometimes sends with an empty
@@ -12,7 +13,7 @@ const ORS = (() => {
   const PREFIX = "OR Schedule";
   const COLS = { order: "STT", room: "PMO", dept: "KHOA", diagnosis: "CHẨN ĐOÁN", procedure: "PP PHẨU THUẬT" };
   // Patient name / age columns (header wording varies). They are shown in the OR tab on this device only:
-  // never sent to the AI and never written to Google Calendar (eventText does not use them).
+  // never sent to the AI and never written to the calendar file (eventText does not use them).
   // headers are matched loosely: "HỌ VÀ TÊN", "Họ tên BN", "TÊN BỆNH NHÂN", "HỌ & TÊN", titles split over two lines…
   const NOT_NAME = /thuật|bác sĩ|(^|\s)bs(\s|$)|ptv|gây mê|(^|\s)mê(\s|$)|khoa|phòng|dụng cụ|điều dưỡng/;
   const isNameHead = h => !NOT_NAME.test(h) && (/họ\s*(và|&|\/)?\s*tên/.test(h) || /^tên(\s|$)/.test(h) || /^(bệnh nhân|người bệnh|bn)$/.test(h) || /tên\s*(bn|bệnh nhân|người bệnh)/.test(h));
@@ -176,11 +177,11 @@ const ORS = (() => {
     if (!r.ok) { let m = r.status + ""; try { m = (await r.json()).error?.message || m; } catch {} throw Object.assign(new Error(m), { status: r.status }); }
     return r.status === 204 ? null : r.json();
   }
-  const GM = "https://gmail.googleapis.com/gmail/v1/users/me", CAL = "https://www.googleapis.com/calendar/v3/calendars/";
+  const GM = "https://gmail.googleapis.com/gmail/v1/users/me";
   const b64 = s => { const b = atob(s.replace(/-/g, "+").replace(/_/g, "/")); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
   const nextDay = d => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + 1); return t.toISOString().slice(0, 10); };
 
-  /** Full run. opts: {token, calendarId, days, dryRun, readXlsx(bytes) → rows}. Returns one result per email. */
+  /** Full run. opts: {token, days, dryRun, readXlsx(bytes) → rows}. Returns one result per email; status "ready" = event for the .ics. */
   /** Optional AI step: enrich(ops) → [{group, en}] per op (group ∈ ORDER or "Other", en = English procedure name).
       Any failure falls back to the keyword rules, so the run never breaks because of the AI. */
   async function enrichSafe(ops, enrich) {
@@ -198,7 +199,7 @@ const ORS = (() => {
     } catch (e) { ops.aiError = e.message || String(e); }
     return ops;
   }
-  async function run({ token, calendarId = "primary", days = 2, dryRun = false, readXlsx, enrich }) {
+  async function run({ token, days = 2, dryRun = false, readXlsx, enrich }) {
     const labels = (await api(token, `${GM}/labels`)).labels || [];
     let labelId = labels.find(l => l.name === LABEL)?.id;
     if (!labelId && !dryRun) labelId = (await api(token, `${GM}/labels`, { method: "POST", body: JSON.stringify({ name: LABEL, labelListVisibility: "labelHide" }) })).id;
@@ -206,7 +207,6 @@ const ORS = (() => {
     const q = `${EMAIL_QUERY} after:${after} -label:${LABEL}`;
     const msgs = (await api(token, `${GM}/messages?q=${encodeURIComponent(q)}`)).messages || [];
     const out = [];
-    const calBase = CAL + encodeURIComponent(calendarId) + "/events";
     for (const { id } of msgs) {
       const res = { id };
       try {
@@ -225,15 +225,9 @@ const ORS = (() => {
         if (!res.date) { res.status = "nodate"; out.push(res); continue; }
         const ops = raw && await enrichSafe(raw, enrich);
         if (ops && ops.length) {
-          const ev = await api(token, `${calBase}?singleEvents=true&timeMin=${res.date}T00:00:00%2B07:00&timeMax=${res.date}T23:59:59%2B07:00&fields=items(summary)`);
           const { title, description } = eventText(ops);
           res.title = title; res.description = description; res.cases = ops.length; res.ops = ops; res.ai = !!ops.ai; res.aiError = ops.aiError;
-          if ((ev.items || []).some(e => (e.summary || "").startsWith(PREFIX))) res.status = "exists";
-          else if (dryRun) res.status = "preview";
-          else {
-            await api(token, calBase, { method: "POST", body: JSON.stringify({ summary: title, description, start: { date: res.date }, end: { date: nextDay(res.date) }, colorId: "11" }) });
-            res.status = "created";
-          }
+          res.status = dryRun ? "preview" : "ready"; // the Gmail label (below) is what stops a day being offered twice
         } else res.status = part ? "nocases" : "noxlsx";
         if (!dryRun && labelId) await api(token, `${GM}/messages/${id}/modify`, { method: "POST", body: JSON.stringify({ addLabelIds: [labelId] }) });
       } catch (e) { res.status = "error"; res.error = e.message; } // not labelled → retried next time
@@ -322,5 +316,31 @@ const ORS = (() => {
     return out.sort((a, b) => (a.date < b.date ? -1 : 1));
   }
 
-  return { classify, category, ascArch, CATS, translate, parseRows, eventText, opDate, run, fetchDay, fetchRange, enrichSafe, LABELS, ORDER, PREFIX };
+  /** iCalendar text for [{date, title, description}]: all-day events. UID per day, so re-adding the same day updates it
+      where the calendar honours UIDs (iOS may still add a copy). Lines folded at 75 octets (RFC 5545). */
+  function ics(events, stamp = new Date()) {
+    const esc = t => String(t).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+    const fold = line => {
+      const enc = new TextEncoder(), out = [];
+      let cur = "", n = 0, lim = 75;
+      for (const ch of line) {
+        const b = enc.encode(ch).length;
+        if (n + b > lim) { out.push(cur); cur = " "; n = 1; lim = 75; }
+        cur += ch; n += b;
+      }
+      out.push(cur);
+      return out.join("\r\n");
+    };
+    const dt = stamp.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+    const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Trieu's Note//Rounds OR schedule//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
+    for (const e of events) {
+      lines.push("BEGIN:VEVENT", `UID:or-${e.date}@trieus-note`, `DTSTAMP:${dt}`,
+        `DTSTART;VALUE=DATE:${e.date.replace(/-/g, "")}`, `DTEND;VALUE=DATE:${nextDay(e.date).replace(/-/g, "")}`,
+        `SUMMARY:${esc(e.title)}`, `DESCRIPTION:${esc(e.description || "")}`, "TRANSP:TRANSPARENT", "END:VEVENT");
+    }
+    lines.push("END:VCALENDAR");
+    return lines.map(fold).join("\r\n") + "\r\n";
+  }
+
+  return { classify, category, ascArch, CATS, translate, parseRows, eventText, opDate, run, fetchDay, fetchRange, enrichSafe, ics, LABELS, ORDER, PREFIX };
 })();

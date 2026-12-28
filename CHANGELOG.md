@@ -2,6 +2,11 @@
 
 Phiên bản theo semver: sửa lỗi và điều chỉnh nhỏ → patch, cập nhật lớn → minor, đổi cấu trúc tab hoặc mô hình dữ liệu → major. Số phiên bản là tham số `?v=` trong các file `index.html`.
 
+## 3.28.0 – 28/12/2026
+- Rounds › OR: lịch mổ đưa vào **Calendar của iPhone** thay cho Google Calendar. Nút **Check new schedule emails** đọc email lịch mổ mới trong Gmail như trước (Pt tim, một sự kiện cả ngày cho mỗi ngày mổ, không tên bệnh nhân, gắn nhãn `schedule-processed`), rồi tạo file lịch `.ics`. Bấm **Add to iPhone Calendar** → iPhone hiện bảng **Add All**. Nếu nút không mở được file (khi chạy từ biểu tượng ngoài màn hình chính), dùng **Share .ics** để chia sẻ file rồi mở bằng Calendar.
+- File của lần chạy gần nhất có ngày mới được giữ trên máy (`trieusnote_ttba_orics`), nên bấm thêm lại được nếu lỡ đóng bảng của iPhone. App không kiểm tra được Calendar của iPhone: việc chống trùng dựa vào nhãn Gmail.
+- Đăng nhập Google chỉ còn xin quyền Gmail (bỏ quyền `calendar.events`); Settings bỏ ô Calendar ID.
+
 ## 3.27.0 – 25/12/2026
 - Notes › PACS: ghi chú chỉ là chỗ trung chuyển. VasDesk lấy link về máy rồi chuyển ghi chú vào Archive; ghi chú PACS trong Archive tự xóa hẳn sau 30 ngày, danh sách hiện số ngày còn lại. Ghi chú khác trong Archive không bị xóa; ghi chú PACS còn chờ (`pacs-queued`, `pacs-error`) cũng không.
 - Notes › + PACS: quét lại một link đã lưu trữ thì ghi chú chờ VasDesk lại từ đầu, giữ phần My notes.

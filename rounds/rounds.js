@@ -695,10 +695,10 @@ function paneHeparin(c, $p, keep = touch, solo = false) {
   build();
 }
 
-// ---------- OR schedule → Google Calendar (logic in orschedule.js) ----------
+// ---------- OR schedule → iPhone Calendar via an .ics file (logic in orschedule.js; Google Calendar until 3.27.x) ----------
 // Google Identity Services must be preloaded so a tap can open the sign-in popup at once (Safari blocks popups opened after an await).
 const GIS_URL = 'https://accounts.google.com/gsi/client', XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
-const OR_SCOPE = 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events';
+const OR_SCOPE = 'https://www.googleapis.com/auth/gmail.modify'; // 3.28.0: Calendar access no longer needed
 const loadScript = src => new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)?.dataset.ok) return ok(); const el = document.createElement('script'); el.src = src; if (/cdnjs\.cloudflare\.com/.test(src)) el.crossOrigin = 'anonymous'; el.onload = () => { el.dataset.ok = 1; ok(); }; el.onerror = () => no(new Error('Could not load ' + src)); document.head.append(el); });
 // Google token kept in sessionStorage (expires after 1 hour) so the Google icon stays green on reload
 const Gtok = { token: '', exp: 0, client: null, cid: '' };
@@ -715,7 +715,7 @@ function googleSignIn(done) {
     Gtok.cid = C.gClientId;
     Gtok.client = google.accounts.oauth2.initTokenClient({ client_id: C.gClientId, scope: OR_SCOPE, callback: r => {
       if (r.error) return Gtok.cb(`Google sign-in failed: ${r.error_description || r.error}`);
-      if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...OR_SCOPE.split(' '))) return Gtok.cb('Both Gmail and Calendar access are needed. Tap again and allow both.');
+      if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...OR_SCOPE.split(' '))) return Gtok.cb('Gmail access is needed. Tap again and allow it.');
       Gtok.token = r.access_token; Gtok.exp = Date.now() + (r.expires_in - 60) * 1000;
       try { localStorage.setItem('rounds_gtok', JSON.stringify({ token: Gtok.token, exp: Gtok.exp })); } catch {}
       Cred.paint(); Gtok.cb(null);
@@ -735,7 +735,31 @@ function orShow(html) {
   const box = document.getElementById('orres');
   if (box) box.innerHTML = html; else { const t = document.createElement('div'); t.innerHTML = html; toast(t.textContent); }
 }
-function orBtnState() { const b = document.getElementById('orsync'); if (b) { b.disabled = Or.st === 'run'; b.innerHTML = Or.st === 'run' ? 'Updating Calendar…' : ICON.cal + ' Add to Google Calendar'; } }
+function orBtnState() { const b = document.getElementById('orsync'); if (b) { b.disabled = Or.st === 'run'; b.innerHTML = Or.st === 'run' ? 'Reading Gmail…' : ICON.cal + ' Check new schedule emails'; } }
+// 3.28.0 (user, 28/12/2026): events go to the iPhone Calendar through an .ics file. The file of the last run with new days is kept
+// (no patient names in it), so it can be added again if the iOS sheet was closed: the Gmail label stops those days coming back.
+const OR_ICS_KEY = 'trieusnote_ttba_orics';
+function orIcsSaved() { try { return JSON.parse(localStorage.getItem(OR_ICS_KEY)) || null; } catch { return null; } }
+function orIcsFile() { const v = orIcsSaved(); return v?.events?.length ? new File([ORS.ics(v.events)], 'or-schedule.ics', { type: 'text/calendar' }) : null; }
+// shortcut: opening a blob .ics is not confirmed in the home-screen app on every iOS version; "Share .ics" is the fallback
+function orIcsOpen() { const f = orIcsFile(); if (!f) return toast('No schedule to add yet'); location.href = URL.createObjectURL(f); }
+async function orIcsShare() {
+  const f = orIcsFile(); if (!f) return;
+  try { await navigator.share({ files: [f], title: 'OR schedule' }); } catch (e) { if (e.name !== 'AbortError') toast('Sharing is not available: ' + e.message); }
+}
+function orIcsHtml() {
+  const v = orIcsSaved(); if (!v?.events?.length) return '';
+  const days = v.events.map(e => e.date.split('-').reverse().slice(0, 2).join('/')).join(', ');
+  let share = false; try { share = !!navigator.canShare?.({ files: [new File(['x'], 'x.ics', { type: 'text/calendar' })] }); } catch {}
+  return `<p class="small" style="margin:0">For iPhone Calendar: <b>${esc(days)}</b> (${v.events.length === 1 ? '1 day' : v.events.length + ' days'}, prepared ${esc(fmtTime(v.at))})</p>
+    <div class="row"><button type="button" id="oricsopen">${ICON.cal} Add to iPhone Calendar</button>${share ? '<button type="button" class="ghost" id="oricsshare">Share .ics</button>' : ''}</div>`;
+}
+function orIcsPaint() {
+  const box = document.getElementById('orics'); if (!box) return;
+  box.innerHTML = orIcsHtml();
+  document.getElementById('oricsopen')?.addEventListener('click', orIcsOpen);
+  document.getElementById('oricsshare')?.addEventListener('click', orIcsShare);
+}
 
 /** Check the Groq key by listing models (free, no tokens used); fails with status 404 if the chosen model is gone. */
 async function checkGroqKey() {
@@ -788,19 +812,22 @@ async function orRun() {
   orShow('<p class="small muted">Checking Gmail for schedule emails…</p>');
   try {
     await loadScript(XLSX_URL);
-    const res = await ORS.run({ token: Gtok.token, calendarId: C.gCalendarId || 'primary', days: C.orDays || 2, readXlsx, enrich: orAI() });
+    const res = await ORS.run({ token: Gtok.token, days: C.orDays || 2, readXlsx, enrich: orAI() });
     C.orLast = Date.now(); saveCfg();
+    const ready = res.filter(r => r.status === 'ready').map(r => ({ date: r.date, title: r.title, description: r.description })).sort((a, b) => (a.date < b.date ? -1 : 1));
+    if (ready.length) { try { localStorage.setItem(OR_ICS_KEY, JSON.stringify({ at: Date.now(), events: ready })); } catch {} }
     res.forEach(r => r.date && r.ops && orStore(r.date, r.ops, r.ai, r.aiError, r.ops.headers));
     if (location.hash === '#or') renderOR();
     const d = x => (x ? x.split('-').reverse().join('/') : '—');
-    const MSG = { created: '✓ Added to Calendar', exists: 'Already in Calendar', nocases: 'No Pt tim cases', noxlsx: 'No .xlsx attachment', nodate: 'No date in the email or sheet', error: '✗ Error (will retry next time)' };
+    const MSG = { ready: '✓ Ready for iPhone Calendar', nocases: 'No Pt tim cases', noxlsx: 'No .xlsx attachment', nodate: 'No date in the email or sheet', error: '✗ Error (will retry next time)' };
     Or.st = res.some(r => r.status === 'error') ? 'err' : 'ok';
     orShow(res.length ? `<ul class="orlist">${res.map(r => `<li class="${r.status}"><b>${d(r.date)}</b> · ${MSG[r.status] || r.status}${r.title ? `<br><small>${esc(r.title)}</small>` : ''}${r.ai ? ' <em class="tag">AI</em>' : r.aiError ? `<br><small>AI unavailable (${esc(r.aiError)}) — keyword rules used</small>` : ''}${r.error ? `<br><small>${esc(r.error)}</small>` : ''}</li>`).join('')}</ul>`
       : `<p class="small muted">No new schedule emails in the last ${C.orDays || 2} days.</p>`);
+    orIcsPaint();
   } catch (e) {
     Or.st = 'err';
     if (e.status === 401) { Gtok.token = ''; try { localStorage.removeItem('rounds_gtok'); sessionStorage.removeItem('rounds_gtok'); } catch {} orShow('<p class="flag">Google sign-in expired. Tap the button again.</p>'); Cred.paint(); }
-    else orShow(`<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.status === 404 ? 'Calendar not found — check the Calendar ID in Settings.' : e.message)}</p>`);
+    else orShow(`<p class="flag">${esc(e.status === 403 ? 'Access denied by Google (check the OAuth setup / test user in Settings).' : e.message)}</p>`);
   } finally { if (Or.st === 'run') Or.st = ''; orBtnState(); }
 }
 
@@ -1025,12 +1052,13 @@ function renderOR() {
       <div id="orday-${date}">${hit ? orDayHtml(hit) : '<p class="empty">Not loaded yet.</p>'}</div></section>`; }).join('') + `
     <button type="button" class="ghost" id="orload">Reload from Gmail</button>
     <div class="card orcal">
-      <button type="button" id="orsync">${ICON.cal} Add to Google Calendar</button>
+      <button type="button" id="orsync">${ICON.cal} Check new schedule emails</button>
       <div id="orres">${Or.html || (C.orLast ? `<p class="small muted">Last updated ${fmtTime(C.orLast)}</p>` : '')}</div>
-      <p class="small muted" style="margin:0">Adds one all-day event per operating day from new schedule emails (last ${C.orDays || 2} days, set in Settings).</p>
+      <div id="orics" class="orcal" style="padding:0"></div>
+      <p class="small muted" style="margin:0">Makes one all-day event per operating day from new schedule emails (last ${C.orDays || 2} days, set in Settings). Tap <b>Add to iPhone Calendar</b>, then <b>Add All</b> on the iPhone.</p>
     </div>
-    <p class="small muted" style="margin:0">Read from the “lịch mổ” emails in your Gmail (Pt tim cases only). Patient names stay on this device: only the diagnosis and operation text (names removed) go to the AI, and Calendar events have no names. Lists are kept on this device for 7 days; the Statistics tab keeps only case counts.</p>`;
-  document.getElementById('orsync').onclick = orButton; orBtnState();
+    <p class="small muted" style="margin:0">Read from the “lịch mổ” emails in your Gmail (Pt tim cases only). Patient names stay on this device: only the diagnosis and operation text (names removed) go to the AI, and calendar events have no names. Lists are kept on this device for 7 days; the Statistics tab keeps only case counts.</p>`;
+  document.getElementById('orsync').onclick = orButton; orBtnState(); orIcsPaint();
   box.querySelectorAll('details.orgrp').forEach(d => d.addEventListener('toggle', () => (orGrpState[d.dataset.cat] = d.open)));
   box.querySelectorAll('.orgrp li').forEach(li => { const v = li.querySelector('.orvi'); if (v.childElementCount) li.onclick = () => (v.hidden = !v.hidden); });
   document.getElementById('orload').onclick = () => googleSignIn(err => (err ? (document.getElementById('orday-' + days[1].date).innerHTML =`<p class="flag">${esc(err)}</p>`) : days.reduce((p, x) => p.then(() => orFetch(x.date)), Promise.resolve())));
@@ -1932,23 +1960,19 @@ function renderSettings() {
       </label>
       <button type="button" id="savestt">Save</button>
     </div></details>
-    ${sec('or', 'OR schedule → Google Calendar', C.gClientId ? 'Client ID set' : 'Not set up', false)}
-      <p class="small" style="margin:0">The <b>Add to Google Calendar</b> button in the OR tab reads schedule emails (“lịch mổ” with an .xlsx) in your Gmail, keeps the Pt tim cases and adds one all-day event per operating day to Google Calendar — the same format as the old operation-schedule GitHub Action. The spreadsheet is read in this browser only; the event has no patient names.</p>
+    ${sec('or', 'OR schedule → iPhone Calendar', C.gClientId ? 'Client ID set' : 'Not set up', false)}
+      <p class="small" style="margin:0">The <b>Check new schedule emails</b> button in the OR tab reads schedule emails (“lịch mổ” with an .xlsx) in your Gmail, keeps the Pt tim cases and makes one all-day event per operating day in a calendar file; <b>Add to iPhone Calendar</b> opens it on the iPhone. The spreadsheet is read in this browser only; the event has no patient names.</p>
       <label>Google OAuth Client ID
         <input id="gcid" autocomplete="off" spellcheck="false" placeholder="…apps.googleusercontent.com" value="${esc(C.gClientId)}">
-      </label>
-      <label>Calendar ID
-        <input id="gcal" autocomplete="off" spellcheck="false" value="${esc(C.gCalendarId || 'primary')}">
-        <small>“primary” = your main calendar, or the calendar ID used by the old GitHub Action (secret CALENDAR_ID).</small>
       </label>
       <label>Look back (days)
         <input id="ordays" type="number" min="1" max="30" step="1" value="${C.orDays || 2}">
       </label>
       <details class="small"><summary>One-time Google setup</summary><ol style="padding-left:18px;line-height:1.55">
-        <li>console.cloud.google.com → the same project as operation-schedule (Gmail API and Calendar API already enabled).</li>
+        <li>console.cloud.google.com → the same project as operation-schedule (Gmail API enabled; the Calendar API is no longer used).</li>
         <li>APIs &amp; Services → Credentials → Create credentials → OAuth client ID → <b>Web application</b>.</li>
         <li>Authorized JavaScript origins: <code>https://theodore-ng.github.io</code> → Create → copy the Client ID here and save.</li>
-        <li>OAuth consent screen: keep the app in Testing with your Gmail as a test user. The first time, Google warns the app is unverified: tap Continue and allow Gmail + Calendar.</li>
+        <li>OAuth consent screen: keep the app in Testing with your Gmail as a test user. The first time, Google warns the app is unverified: tap Continue and allow Gmail.</li>
         <li>After it works, the old GitHub Action schedule can be turned off.</li>
       </ol></details>
       <button type="button" id="saveor">Save</button>
@@ -1980,7 +2004,7 @@ function renderSettings() {
   };
   document.getElementById('savekeep').onclick = () => { collect(); touchCfg(); toast('Saved' + where()); renderSettings(); };
   document.getElementById('saveor').onclick = () => {
-    C.gClientId = document.getElementById('gcid').value.trim(); C.gCalendarId = document.getElementById('gcal').value.trim() || 'primary';
+    C.gClientId = document.getElementById('gcid').value.trim();
     C.orDays = Math.min(30, Math.max(1, parseInt(document.getElementById('ordays').value, 10) || 2)); touchCfg(); Gtok.token = ''; try { localStorage.removeItem('rounds_gtok'); sessionStorage.removeItem('rounds_gtok'); } catch {} Cred.paint(); orPreload(); toast('Saved');
   };
   document.getElementById('test').onclick = async () => {

@@ -348,7 +348,7 @@ details.room > .cases { padding: 0 10px 10px; }
 /* OR → Calendar result list */
 .orlist { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 14px; }
 .orlist li { background: var(--card); border: 1px solid var(--line); border-radius: 2px; padding: 8px 10px; }
-.orlist li.created { border-color: #9cc39a; background: #eef5ec; }
+.orlist li.ready { border-color: #9cc39a; background: #eef5ec; }
 .orlist li.error { border-color: var(--warnline); background: var(--warnbg); }
 .orlist small { color: var(--muted); }
 
